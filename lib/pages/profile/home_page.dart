@@ -1,13 +1,10 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../ai/ai_conversion_page.dart';
-import 'package:file_picker/file_picker.dart';
 import '../../controllers/accessibility_controller.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/map_controller.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/services/tts_service.dart';
 import '../../core/widgets/accessible_button.dart';
 import '../../core/widgets/difa_logo.dart';
 import '../../core/widgets/scene_illustration.dart';
