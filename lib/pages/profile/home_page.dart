@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../ai/ai_conversion_page.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../controllers/accessibility_controller.dart';
 import '../../controllers/auth_controller.dart';
@@ -325,107 +326,7 @@ class _HomePageState extends State<HomePage> {
 
   // ------------------------------------------------------------ AI Konversi
 
-     String? _materialName;
-  String? _materialText;
-
-  Future<void> _pickMaterial() async {
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['pdf', 'pptx', 'txt'],
-    );
-    if (files.isEmpty || !mounted) return; // dibatalkan
-    final file = files.first;
-
-    String? text;
-    if (file.name.toLowerCase().endsWith('.txt')) {
-      final bytes = await file.readAsBytes();
-      text = utf8.decode(bytes, allowMalformed: true);
-    }
-    if (!mounted) return;
-    setState(() {
-      _materialName = file.name;
-      _materialText = text;
-    });
-  }
-    Widget _buildAiTab() {
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const ExcludeSemantics(
-            child: Icon(Icons.auto_awesome, size: 64, color: AppColors.primary),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'AI Konversi',
-            style: Theme.of(context)
-                .textTheme
-                .titleLarge
-                ?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Ubah materi kuliah (PPT atau PDF) menjadi audio sesuai kebutuhanmu.',
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            height: 60,
-            child: FilledButton.icon(
-                              onPressed: _pickMaterial,
-              icon: const Icon(Icons.upload_file),
-              label: const Text('Pilih Materi'),
-            ),
-          ),
-          if (_materialName != null) ...[
-  const SizedBox(height: 16),
-  Text(
-    'Materi dipilih: $_materialName',
-    textAlign: TextAlign.center,
-  ),
-],
-                    if (_materialText != null) ...[
-            const SizedBox(height: 12),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 80),
-              child: SingleChildScrollView(
-                child: Text(_materialText!),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 60,
-                    child: FilledButton.icon(
-                      onPressed: () =>
-                          TtsService.instance.speak(_materialText!),
-                      icon: const Icon(Icons.volume_up),
-                      label: const Text('Bacakan'),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: SizedBox(
-                    height: 60,
-                    child: OutlinedButton.icon(
-                      onPressed: () => TtsService.instance.stop(),
-                      icon: const Icon(Icons.stop),
-                      label: const Text('Berhenti'),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+       Widget _buildAiTab() => const AiConversionPage();
 
   // ----------------------------------------------------------------- Profil
 
