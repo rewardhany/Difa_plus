@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:file_picker/file_picker.dart';
 import '../../controllers/accessibility_controller.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/map_controller.dart';
@@ -322,6 +323,16 @@ class _HomePageState extends State<HomePage> {
 
   // ------------------------------------------------------------ AI Konversi
 
+    String? _materialName;
+
+Future<void> _pickMaterial() async {
+  final files = await FilePicker.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: ['pdf', 'pptx', 'txt'],
+  );
+  if (files.isEmpty || !mounted) return; // dibatalkan
+  setState(() => _materialName = files.first.name);
+}
     Widget _buildAiTab() {
     return Padding(
       padding: const EdgeInsets.all(32),
@@ -349,15 +360,18 @@ class _HomePageState extends State<HomePage> {
             width: double.infinity,
             height: 60,
             child: FilledButton.icon(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Tombol Pilih Materi ditekan')),
-                );
-              },
+                              onPressed: _pickMaterial,
               icon: const Icon(Icons.upload_file),
               label: const Text('Pilih Materi'),
             ),
           ),
+          if (_materialName != null) ...[
+  const SizedBox(height: 16),
+  Text(
+    'Materi dipilih: $_materialName',
+    textAlign: TextAlign.center,
+  ),
+],
         ],
       ),
     );
