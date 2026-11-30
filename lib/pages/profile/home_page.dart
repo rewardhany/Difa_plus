@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:file_picker/file_picker.dart';
@@ -323,16 +324,28 @@ class _HomePageState extends State<HomePage> {
 
   // ------------------------------------------------------------ AI Konversi
 
-    String? _materialName;
+     String? _materialName;
+  String? _materialText;
 
-Future<void> _pickMaterial() async {
-  final files = await FilePicker.pickFiles(
-    type: FileType.custom,
-    allowedExtensions: ['pdf', 'pptx', 'txt'],
-  );
-  if (files.isEmpty || !mounted) return; // dibatalkan
-  setState(() => _materialName = files.first.name);
-}
+  Future<void> _pickMaterial() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf', 'pptx', 'txt'],
+    );
+    if (files.isEmpty || !mounted) return; // dibatalkan
+    final file = files.first;
+
+    String? text;
+    if (file.name.toLowerCase().endsWith('.txt')) {
+      final bytes = await file.readAsBytes();
+      text = utf8.decode(bytes, allowMalformed: true);
+    }
+    if (!mounted) return;
+    setState(() {
+      _materialName = file.name;
+      _materialText = text;
+    });
+  }
     Widget _buildAiTab() {
     return Padding(
       padding: const EdgeInsets.all(32),
@@ -372,6 +385,15 @@ Future<void> _pickMaterial() async {
     textAlign: TextAlign.center,
   ),
 ],
+          if (_materialText != null) ...[
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 120),
+              child: SingleChildScrollView(
+                child: Text(_materialText!),
+              ),
+            ),
+          ],
         ],
       ),
     );
