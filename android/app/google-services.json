@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "244514536073",
+    "project_id": "difa-plus-app",
+    "storage_bucket": "difa-plus-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:244514536073:android:cfba2662c92f45e2036458",
+        "android_client_info": {
+          "package_name": "com.example.difa_plus"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "244514536073-lmjkdu00v0p955ef7deurl7v549ctld9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.difa_plus",
+            "certificate_hash": "03b8bceefefcc0f0574e6d42d43125098d67b393"
+          }
+        },
+        {
+          "client_id": "244514536073-j0re9fp7v36fpssjs15flvn0o5ab5ove.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAe7lzamyUDziIb534SlbbfziZljDEs-5s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "244514536073-j0re9fp7v36fpssjs15flvn0o5ab5ove.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "244514536073-8rp6parsd5chr2k9s25ttcoffs269048.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.difaPlus"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

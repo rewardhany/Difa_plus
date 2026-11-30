@@ -1,0 +1,24 @@
+# .clinerules - Project Rules & Guidelines
+
+## Project Context
+- **Project**: "Difa+", a Flutter campus accessibility application for students with disabilities (Netra, Rungu/Wicara, Fisik) and companions (Pendamping).
+- **Tech Stack**: Flutter (SDK >=3.3.0), Firebase (Auth & Cloud Firestore), Provider state management, Flutter TTS, Vibration.
+
+## User Role
+- **Developer**: Reffa
+- **Role**: DevOps, Feature Integrator, and Database/Firebase Controller.
+
+## Team Boundaries
+- Teammates are developing the **Campus Map (`Peta`)** and **AI Material Converter (`AI Konversi`)** features separately.
+- **DO NOT** overwrite or invent their core UI/logic unless explicitly requested to integrate/connect them to the database or main navigation.
+
+## Core Priorities
+- Firebase authentication and database integration (`services_external/database_kampus_service.dart`, `firebase_options.dart`, `core/services/firebase_service.dart`).
+- User profile and disability state persistence across application controllers (`controllers/`).
+- Cleanly merging teammate branches and features.
+- Fixing workspace warnings and build/runtime errors.
+
+## Coding Rules
+- Keep code modular and clean following existing directory conventions.
+- Preserve existing UI design and adaptive accessibility modes (Netra, Rungu, Wicara, Fisik, Pendamping).
+- Never hardcode sensitive credentials or API keys.

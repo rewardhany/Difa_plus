@@ -122,7 +122,6 @@ class _ProfilePageState extends State<ProfilePage> {
 
   static const _implementedCategories = [
     DisabilityCategory.netra,
-    DisabilityCategory.runguWicara,
     DisabilityCategory.fisik,
   ];
 }
@@ -142,8 +141,6 @@ class _CategoryTile extends StatelessWidget {
     switch (category) {
       case DisabilityCategory.netra:
         return 'Tampilan kontras tinggi, teks besar, dan panduan suara.';
-      case DisabilityCategory.runguWicara:
-        return 'Teks dan notifikasi visual/getar sebagai pengganti suara.';
       case DisabilityCategory.fisik:
         return 'Tombol lebih besar dan informasi akses ramp/lift.';
       default:
@@ -155,8 +152,6 @@ class _CategoryTile extends StatelessWidget {
     switch (category) {
       case DisabilityCategory.netra:
         return Icons.visibility_off;
-      case DisabilityCategory.runguWicara:
-        return Icons.hearing_disabled;
       case DisabilityCategory.fisik:
         return Icons.accessible;
       default:

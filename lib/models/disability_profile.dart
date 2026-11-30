@@ -8,12 +8,11 @@ library;
 
 /// Lima kategori resmi berdasarkan UU No. 8/2016, dipersempit ke
 /// yang relevan dengan konteks navigasi & materi kuliah kampus.
-/// Catatan: Fase 1 sistem baru mengimplementasikan 3 dari 5 kategori
-/// (fisik, netra, rungu/wicara) — intelektual & mental disiapkan di
-/// enum ini supaya ekstensi di fase berikutnya tidak perlu migrasi data.
+/// Catatan: Fase 1 sistem mengimplementasikan kategori netra & fisik
+/// — intelektual & mental disiapkan di enum ini supaya ekstensi di
+/// fase berikutnya tidak perlu migrasi data.
 enum DisabilityCategory {
   netra,
-  runguWicara,
   fisik,
   intelektual,
   mentalPsikososial,
@@ -24,8 +23,6 @@ extension DisabilityCategoryX on DisabilityCategory {
     switch (this) {
       case DisabilityCategory.netra:
         return 'Netra';
-      case DisabilityCategory.runguWicara:
-        return 'Rungu / Wicara';
       case DisabilityCategory.fisik:
         return 'Fisik';
       case DisabilityCategory.intelektual:
@@ -35,11 +32,12 @@ extension DisabilityCategoryX on DisabilityCategory {
     }
   }
 
-  static DisabilityCategory fromString(String value) {
-    return DisabilityCategory.values.firstWhere(
-      (c) => c.name == value,
-      orElse: () => DisabilityCategory.fisik,
-    );
+  static DisabilityCategory? fromString(String value) {
+    try {
+      return DisabilityCategory.values.firstWhere((c) => c.name == value);
+    } catch (_) {
+      return null;
+    }
   }
 }
 
@@ -57,8 +55,6 @@ class DisabilityProfile {
   bool get isEmpty => categories.isEmpty;
 
   bool get isNetra => categories.contains(DisabilityCategory.netra);
-  bool get isRunguWicara =>
-      categories.contains(DisabilityCategory.runguWicara);
   bool get isFisik => categories.contains(DisabilityCategory.fisik);
 
   factory DisabilityProfile.empty(String uid) {
@@ -71,11 +67,16 @@ class DisabilityProfile {
 
   factory DisabilityProfile.fromMap(String uid, Map<String, dynamic> map) {
     final rawCategories = (map['categories'] as List<dynamic>? ?? []);
+    final parsedCategories = <DisabilityCategory>[];
+    for (final c in rawCategories) {
+      final category = DisabilityCategoryX.fromString(c.toString());
+      if (category != null) {
+        parsedCategories.add(category);
+      }
+    }
     return DisabilityProfile(
       uid: uid,
-      categories: rawCategories
-          .map((c) => DisabilityCategoryX.fromString(c.toString()))
-          .toList(),
+      categories: parsedCategories,
       lastUpdated: DateTime.tryParse(map['lastUpdated']?.toString() ?? '') ??
           DateTime.now(),
     );

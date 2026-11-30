@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isULD() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'uld';
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isULD();
+      allow write: if isOwner(uid) || isULD();
+    }
+
+    match /disability_profiles/{uid} {
+      allow read: if isOwner(uid) || isULD();
+      allow write: if isOwner(uid);
+    }
+
+    match /campus_reports/{reportId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /companion_requests/{requestId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /campus_locations/{locationId} {
+      allow read: if true;
+      allow write: if isULD();
+    }
+  }
+}

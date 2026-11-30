@@ -1,44 +1,38 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:google_sign_in/google_sign_in.dart';
 import '../core/services/firebase_service.dart';
+import '../core/services/remembered_account_service.dart';
+import '../models/disability_profile.dart';
 import '../models/session_token.dart';
 import '../models/user_account.dart';
+import '../services_external/database_kampus_service.dart';
 
 enum AuthStatus { idle, loading, authenticated, error }
 
-/// Hasil login / daftar dengan Google.
-/// - existingAccount : akun sudah terdaftar di Difa+, langsung masuk.
-/// - newAccount      : akun Google baru, data akun baru dibuat.
-/// - needsRole       : akun Google baru, tapi peran (Mahasiswa/Pendamping) belum dipilih.
-/// - cancelled       : user menutup jendela pilih akun Google.
-/// - failed          : gagal, lihat [AuthController.errorMessage].
 enum GoogleAuthResult { existingAccount, newAccount, needsRole, cancelled, failed }
 
-/// Control: AuthController
-/// Merealisasikan UC-02 Login (email/password dan Google), dan dipakai
-/// juga pada UC-04 (lihat tabel Ringkasan Participant: UC-04 Control =
-/// AuthController, AccessibilityController).
-///
-/// Setelah login, halaman memanggil UC-04 lewat <<include>> (lihat
-/// core/utils/auth_flow.dart).
 class AuthController extends ChangeNotifier {
-  AuthController({FirebaseService? firebaseService})
-      : _firebase = firebaseService ?? FirebaseService.instance;
+  AuthController({
+    FirebaseService? firebaseService,
+    DatabaseKampusService? databaseKampusService,
+  })  : _firebase = firebaseService ?? FirebaseService.instance,
+        _databaseKampus = databaseKampusService ?? DatabaseKampusService();
 
   final FirebaseService _firebase;
+  final DatabaseKampusService _databaseKampus;
 
   AuthStatus status = AuthStatus.idle;
   String? errorMessage;
   UserAccount? currentAccount;
+  DisabilityProfile? currentDisabilityProfile;
   SessionToken? sessionToken;
 
-  // ---- mode demo (hanya dipakai dari tombol demo di debug) ----
   bool _isDemo = false;
   bool _demoHasPassword = true;
   bool get isDemo => _isDemo;
 
-  /// Apakah akun ini sudah punya password (login email/password).
-  /// Akun yang daftar lewat Google awalnya belum punya password.
   bool get hasPassword {
     if (_isDemo) return _demoHasPassword;
     final user = _firebase.auth.currentUser;
@@ -51,9 +45,55 @@ class AuthController extends ChangeNotifier {
     return user?.providerData.any((p) => p.providerId == 'google.com') ?? false;
   }
 
+  Future<bool> restoreActiveSession() async {
+    final user = _firebase.auth.currentUser;
+    if (user == null) return false;
+
+    try {
+      final idToken = await user.getIdToken() ?? '';
+      sessionToken = SessionToken.issue(uid: user.uid, idToken: idToken);
+
+      final doc = await _firebase.usersCollection.doc(user.uid).get();
+      if (!doc.exists) return false;
+
+      currentAccount = UserAccount.fromMap(user.uid, doc.data()!);
+
+      final profileDoc =
+          await _firebase.disabilityProfilesCollection.doc(user.uid).get();
+      if (profileDoc.exists) {
+        currentDisabilityProfile =
+            DisabilityProfile.fromMap(user.uid, profileDoc.data()!);
+      } else {
+        currentDisabilityProfile = DisabilityProfile.empty(user.uid);
+      }
+
+      status = AuthStatus.authenticated;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void setAuthenticatedSession(
+    UserAccount account, {
+    DisabilityProfile? profile,
+    SessionToken? token,
+  }) {
+    currentAccount = account;
+    currentDisabilityProfile = profile;
+    sessionToken = token ?? SessionToken.issue(uid: account.uid, idToken: '');
+    status = AuthStatus.authenticated;
+    notifyListeners();
+  }
+
   // ================================================== email + password
 
-  Future<bool> login({required String email, required String password}) async {
+  Future<bool> login({
+    required String email,
+    required String password,
+    bool rememberMe = true,
+  }) async {
     status = AuthStatus.loading;
     errorMessage = null;
     notifyListeners();
@@ -66,13 +106,38 @@ class AuthController extends ChangeNotifier {
 
       final user = credential.user!;
       final idToken = await user.getIdToken() ?? '';
-
-      // createUserSessionToken()
       sessionToken = SessionToken.issue(uid: user.uid, idToken: idToken);
 
       final doc = await _firebase.usersCollection.doc(user.uid).get();
       if (doc.exists) {
         currentAccount = UserAccount.fromMap(user.uid, doc.data()!);
+      }
+
+      final profileDoc =
+          await _firebase.disabilityProfilesCollection.doc(user.uid).get();
+      if (profileDoc.exists) {
+        currentDisabilityProfile =
+            DisabilityProfile.fromMap(user.uid, profileDoc.data()!);
+      } else {
+        currentDisabilityProfile = DisabilityProfile.empty(user.uid);
+      }
+
+      if (currentAccount != null) {
+        if (rememberMe) {
+          await RememberedAccountService.upsert(
+            RememberedAccount(
+              uid: currentAccount!.uid,
+              email: currentAccount!.email,
+              fullName: currentAccount!.fullName,
+              role: currentAccount!.role.name,
+              avatarId: currentAccount!.avatarId,
+              photoBase64: currentAccount!.photoBase64,
+              savedPassword: password,
+            ),
+          );
+        } else {
+          await RememberedAccountService.removeByUid(currentAccount!.uid);
+        }
       }
 
       status = AuthStatus.authenticated;
@@ -93,17 +158,10 @@ class AuthController extends ChangeNotifier {
 
   // ================================================== Google
 
-  /// Login / daftar dengan Google.
-  ///
-  /// Alur: pilih akun Google -> Firebase mengembalikan nama + email ->
-  /// cek koleksi 'users'. Kalau akun sudah ada, langsung masuk. Kalau
-  /// belum ada, dibuat akun baru dengan [roleIfNew]; jika [roleIfNew]
-  /// null, hasilnya [GoogleAuthResult.needsRole] dan halaman harus
-  /// menanyakan peran lalu memanggil [finishGoogleSignUp].
-  ///
-  /// Di web memakai popup, di Android/iOS memakai alur OAuth bawaan
-  /// firebase_auth (tanpa package tambahan).
-  Future<GoogleAuthResult> signInWithGoogle({UserRole? roleIfNew}) async {
+  Future<GoogleAuthResult> signInWithGoogle({
+    UserRole? roleIfNew,
+    List<DisabilityCategory> categoriesIfNew = const [],
+  }) async {
     status = AuthStatus.loading;
     errorMessage = null;
     notifyListeners();
@@ -113,9 +171,24 @@ class AuthController extends ChangeNotifier {
         ..addScope('email')
         ..setCustomParameters({'prompt': 'select_account'});
 
-      final UserCredential credential = kIsWeb
-          ? await _firebase.auth.signInWithPopup(provider)
-          : await _firebase.auth.signInWithProvider(provider);
+      final UserCredential credential;
+      if (kIsWeb) {
+        credential = await _firebase.auth.signInWithPopup(provider);
+      } else {
+        final googleUser = await GoogleSignIn().signIn();
+        if (googleUser == null) {
+          status = AuthStatus.idle;
+          notifyListeners();
+          return GoogleAuthResult.cancelled;
+        }
+        final googleAuth = await googleUser.authentication;
+        credential = await _firebase.auth.signInWithCredential(
+          GoogleAuthProvider.credential(
+            accessToken: googleAuth.accessToken,
+            idToken: googleAuth.idToken,
+          ),
+        );
+      }
 
       final user = credential.user!;
       final idToken = await user.getIdToken() ?? '';
@@ -124,6 +197,26 @@ class AuthController extends ChangeNotifier {
       final doc = await _firebase.usersCollection.doc(user.uid).get();
       if (doc.exists) {
         currentAccount = UserAccount.fromMap(user.uid, doc.data()!);
+        final profileDoc =
+            await _firebase.disabilityProfilesCollection.doc(user.uid).get();
+        if (profileDoc.exists) {
+          currentDisabilityProfile =
+              DisabilityProfile.fromMap(user.uid, profileDoc.data()!);
+        } else {
+          currentDisabilityProfile = DisabilityProfile.empty(user.uid);
+        }
+
+        await RememberedAccountService.upsert(
+          RememberedAccount(
+            uid: currentAccount!.uid,
+            email: currentAccount!.email,
+            fullName: currentAccount!.fullName,
+            role: currentAccount!.role.name,
+            avatarId: currentAccount!.avatarId,
+            photoBase64: currentAccount!.photoBase64,
+          ),
+        );
+
         status = AuthStatus.authenticated;
         notifyListeners();
         return GoogleAuthResult.existingAccount;
@@ -135,7 +228,7 @@ class AuthController extends ChangeNotifier {
         return GoogleAuthResult.needsRole;
       }
 
-      await _createGoogleAccount(user, roleIfNew);
+      await _createGoogleAccount(user, roleIfNew, categories: categoriesIfNew);
       return GoogleAuthResult.newAccount;
     } on FirebaseAuthException catch (e) {
       if (_isCancelled(e)) {
@@ -147,6 +240,18 @@ class AuthController extends ChangeNotifier {
       errorMessage = _mapGoogleError(e);
       notifyListeners();
       return GoogleAuthResult.failed;
+    } on PlatformException catch (e) {
+      if (e.code == 'sign_in_canceled') {
+        status = AuthStatus.idle;
+        notifyListeners();
+        return GoogleAuthResult.cancelled;
+      }
+      status = AuthStatus.error;
+      errorMessage = e.code == 'network_error'
+          ? 'Koneksi internet bermasalah. Periksa koneksi lalu coba lagi.'
+          : 'Login Google gagal (${e.code}).';
+      notifyListeners();
+      return GoogleAuthResult.failed;
     } catch (_) {
       status = AuthStatus.error;
       errorMessage = 'Login dengan Google gagal. Silakan coba lagi.';
@@ -155,8 +260,10 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Dipanggil setelah [GoogleAuthResult.needsRole] dan user memilih peran.
-  Future<bool> finishGoogleSignUp(UserRole role) async {
+  Future<bool> finishGoogleSignUp(
+    UserRole role, {
+    List<DisabilityCategory> categories = const [],
+  }) async {
     final user = _firebase.auth.currentUser;
     if (user == null) {
       status = AuthStatus.error;
@@ -165,7 +272,7 @@ class AuthController extends ChangeNotifier {
       return false;
     }
     try {
-      await _createGoogleAccount(user, role);
+      await _createGoogleAccount(user, role, categories: categories);
       return true;
     } catch (_) {
       status = AuthStatus.error;
@@ -175,10 +282,11 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  /// Membuat data akun dari data Google: baru nama dan email yang terisi.
-  /// No. telepon, jenis disabilitas, dan password dilengkapi nanti lewat
-  /// banner "Lengkapi profil" di Beranda.
-  Future<void> _createGoogleAccount(User user, UserRole role) async {
+  Future<void> _createGoogleAccount(
+    User user,
+    UserRole role, {
+    List<DisabilityCategory> categories = const [],
+  }) async {
     final displayName = user.displayName?.trim() ?? '';
     final account = UserAccount.create(
       uid: user.uid,
@@ -188,30 +296,74 @@ class AuthController extends ChangeNotifier {
     );
     await _firebase.usersCollection.doc(user.uid).set(account.toMap());
     currentAccount = account;
+
+    if (role == UserRole.mahasiswa) {
+      final profile = DisabilityProfile(
+        uid: user.uid,
+        categories: categories,
+        lastUpdated: DateTime.now(),
+      );
+      await _firebase.disabilityProfilesCollection
+          .doc(user.uid)
+          .set(profile.toMap());
+      await _databaseKampus.saveDisabilityData(user.uid, profile.toMap());
+      currentDisabilityProfile = profile;
+    } else {
+      currentDisabilityProfile = DisabilityProfile.empty(user.uid);
+    }
+
     status = AuthStatus.authenticated;
     notifyListeners();
   }
 
   // ================================================== umum
 
-  /// Memuat ulang data akun dari Firestore (dipanggil setelah edit profil).
   Future<void> refreshAccount() async {
     if (_isDemo) return;
     final uid = sessionToken?.uid ?? _firebase.currentUid;
     if (uid == null) return;
     try {
-      await _firebase.auth.currentUser?.reload(); // update daftar provider
+      await _firebase.auth.currentUser?.reload();
       final doc = await _firebase.usersCollection.doc(uid).get();
       if (doc.exists) {
         currentAccount = UserAccount.fromMap(uid, doc.data()!);
+        final allSaved = await RememberedAccountService.loadAll();
+        final match = allSaved.where((a) => a.uid == uid).firstOrNull;
+        if (match != null) {
+          await RememberedAccountService.upsert(
+            RememberedAccount(
+              uid: currentAccount!.uid,
+              email: currentAccount!.email,
+              fullName: currentAccount!.fullName,
+              role: currentAccount!.role.name,
+              avatarId: currentAccount!.avatarId,
+              photoBase64: currentAccount!.photoBase64,
+              savedPassword: match.savedPassword,
+            ),
+          );
+        }
+      }
+      final profileDoc =
+          await _firebase.disabilityProfilesCollection.doc(uid).get();
+      if (profileDoc.exists) {
+        currentDisabilityProfile =
+            DisabilityProfile.fromMap(uid, profileDoc.data()!);
+      } else {
+        currentDisabilityProfile = DisabilityProfile.empty(uid);
       }
     } catch (_) {}
     notifyListeners();
   }
 
   Future<void> logout() async {
+    if (!kIsWeb) {
+      try {
+        await GoogleSignIn().signOut();
+      } catch (_) {}
+    }
     await _firebase.auth.signOut();
     currentAccount = null;
+    currentDisabilityProfile = null;
     sessionToken = null;
     _isDemo = false;
     _demoHasPassword = true;
@@ -222,9 +374,6 @@ class AuthController extends ChangeNotifier {
 
   // ================================================== mode demo
 
-  /// MODE DEMO (debug): akun contoh tanpa Firebase supaya onboarding dan
-  /// banner "Lengkapi profil" bisa dicoba. [googleNew] true = belum ada
-  /// password dan belum ada no. telepon, seperti akun Google baru.
   void applyDemoAccount({
     required String name,
     required UserRole role,
@@ -243,7 +392,6 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// MODE DEMO (debug): simpan perubahan profil hanya di memori.
   void applyDemoUpdate({String? fullName, String? phone, bool? hasPassword}) {
     if (!_isDemo) return;
     currentAccount = currentAccount?.copyWith(fullName: fullName, phone: phone);
@@ -283,11 +431,9 @@ class AuthController extends ChangeNotifier {
   String _mapFirebaseError(FirebaseAuthException e) {
     switch (e.code) {
       case 'user-not-found':
-        // Exception Flow UC-02: "Akun tidak ditemukan di database"
         return 'Akun tidak ditemukan. Periksa email atau daftar akun baru.';
       case 'wrong-password':
       case 'invalid-credential':
-        // Exception Flow UC-02: "Username/Password Salah"
         return 'Email atau kata sandi salah.';
       case 'invalid-email':
         return 'Format email tidak valid.';

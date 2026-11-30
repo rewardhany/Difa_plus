@@ -5,10 +5,6 @@ import '../core/services/firebase_service.dart';
 
 enum AccountSaveStatus { idle, saving, success, error }
 
-/// Control: AccountController
-/// Dipakai halaman Lengkapi / Edit Profil. Mengurus data akun yang tidak
-/// termasuk profil disabilitas: nama, no. telepon, dan pembuatan password
-/// untuk akun yang daftar lewat Google (menautkan login email/password).
 class AccountController extends ChangeNotifier {
   AccountController({FirebaseService? firebaseService})
       : _firebase = firebaseService ?? FirebaseService.instance;
@@ -18,11 +14,7 @@ class AccountController extends ChangeNotifier {
   AccountSaveStatus status = AccountSaveStatus.idle;
   String? errorMessage;
 
-  /// Error per kolom. Kunci: name, phone, password, confirm.
   final Map<String, String> fieldErrors = {};
-
-  /// true jika nama dan telepon sudah tersimpan (walau password gagal),
-  /// supaya halaman tetap memuat ulang data akun.
   bool detailsSaved = false;
 
   void reset() {
@@ -36,8 +28,6 @@ class AccountController extends ChangeNotifier {
     if (fieldErrors.remove(key) != null) notifyListeners();
   }
 
-  /// Memeriksa isian. Password bersifat opsional, tapi kalau diisi harus
-  /// valid (minimal 8 karakter dan sama dengan konfirmasinya).
   bool validate({
     required String fullName,
     required String phone,
@@ -74,12 +64,16 @@ class AccountController extends ChangeNotifier {
     return fieldErrors.isEmpty;
   }
 
-  /// Menyimpan nama + no. telepon ke Firestore, lalu (kalau [newPassword]
-  /// diisi) menautkan password ke akun Google agar bisa login dengan email.
   Future<bool> save({
     required String uid,
     required String fullName,
     required String phone,
+    String? avatarId,
+    String? photoBase64,
+    bool clearPhoto = false,
+    String? major,
+    String? cohort,
+    String? bio,
     String newPassword = '',
   }) async {
     status = AccountSaveStatus.saving;
@@ -88,10 +82,24 @@ class AccountController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final data = <String, dynamic>{
+        'fullName': fullName.trim(),
+        'phone': phone.trim(),
+        'avatarId': (avatarId ?? 'default').trim(),
+        'major': (major ?? '').trim(),
+        'cohort': (cohort ?? '').trim(),
+        'bio': (bio ?? '').trim(),
+      };
+      if (clearPhoto) {
+        data['photoBase64'] = FieldValue.delete();
+      } else if (photoBase64 != null && photoBase64.isNotEmpty) {
+        data['photoBase64'] = photoBase64;
+      }
+
       await _firebase.usersCollection.doc(uid).set(
-        {'fullName': fullName.trim(), 'phone': phone.trim()},
-        SetOptions(merge: true),
-      );
+            data,
+            SetOptions(merge: true),
+          );
       detailsSaved = true;
 
       if (newPassword.isNotEmpty) {
@@ -110,7 +118,9 @@ class AccountController extends ChangeNotifier {
       return true;
     } on FirebaseAuthException catch (e) {
       status = AccountSaveStatus.error;
-      errorMessage = (detailsSaved ? 'Data profil tersimpan, tetapi password belum bisa diatur. ' : '') +
+      errorMessage = (detailsSaved
+              ? 'Data profil tersimpan, tetapi password belum bisa diatur. '
+              : '') +
           _mapError(e);
       notifyListeners();
       return false;

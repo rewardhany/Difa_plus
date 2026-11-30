@@ -40,7 +40,6 @@ class _RegisterPageState extends State<RegisterPage> {
 
   static const _chipCategories = [
     DisabilityCategory.netra,
-    DisabilityCategory.runguWicara,
     DisabilityCategory.fisik,
   ];
 
@@ -68,8 +67,6 @@ class _RegisterPageState extends State<RegisterPage> {
     switch (c) {
       case DisabilityCategory.netra:
         return Icons.visibility_off;
-      case DisabilityCategory.runguWicara:
-        return Icons.hearing_disabled;
       case DisabilityCategory.fisik:
         return Icons.accessible;
       default:
@@ -109,11 +106,12 @@ class _RegisterPageState extends State<RegisterPage> {
     }
 
     if (success) {
-      // showRegistrationConfirmation()
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Registrasi berhasil. Silakan login.')),
-      );
-      Navigator.of(context).pushReplacementNamed('/login');
+      await context.read<AuthController>().login(
+            email: _emailController.text.trim(),
+            password: _passwordController.text,
+          );
+      if (!mounted) return;
+      await goAfterAuth(context, viaGoogle: false, isNewAccount: true);
     }
   }
 

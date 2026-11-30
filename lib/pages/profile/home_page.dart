@@ -4,9 +4,11 @@ import '../../controllers/accessibility_controller.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/map_controller.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/auth_flow.dart';
 import '../../core/widgets/accessible_button.dart';
 import '../../core/widgets/difa_logo.dart';
 import '../../core/widgets/scene_illustration.dart';
+import '../../core/widgets/user_avatar.dart';
 import '../../models/campus_map.dart';
 import '../../models/disability_profile.dart';
 import '../../models/user_account.dart';
@@ -14,9 +16,6 @@ import '../../models/user_account.dart';
 /// Boundary: HomePage
 /// Merealisasikan "viewAdaptedHomeScreen()" pada UC-04, sekaligus
 /// pintu masuk ke fitur yang sudah selesai dibangun.
-///
-/// Tab bawah: Beranda, Peta (membuka halaman peta), AI Konversi
-/// (placeholder, UC-09), Profil.
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -26,7 +25,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int _tab = 0;
-  bool _bannerDismissed = false; // banner "Lengkapi profil" ditutup (hanya sesi ini)
+  bool _bannerDismissed = false;
 
   @override
   void initState() {
@@ -35,6 +34,16 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       final map = context.read<MapController>();
       if (map.status == MapLoadStatus.idle) map.showCampusMap();
+
+      final auth = context.read<AuthController>();
+      final accessibility = context.read<AccessibilityController>();
+      final uid = auth.sessionToken?.uid ?? auth.currentAccount?.uid;
+      if (uid != null &&
+          accessibility.status != AccessibilityLoadStatus.loading &&
+          (accessibility.status == AccessibilityLoadStatus.idle ||
+              accessibility.profile == null)) {
+        accessibility.loadAccessibilityProfile(uid);
+      }
     });
   }
 
@@ -54,22 +63,15 @@ class _HomePageState extends State<HomePage> {
     setState(() => _tab = index);
   }
 
-  Future<void> _logout() async {
-    final auth = context.read<AuthController>();
-    final accessibility = context.read<AccessibilityController>();
-    await auth.logout();
-    accessibility.reset();
-    if (!mounted) return;
-    Navigator.of(context)
-        .pushNamedAndRemoveUntil('/welcome', (route) => false);
-  }
+  Future<void> _logout() => confirmAndLogout(context);
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
     final accessibility = context.watch<AccessibilityController>();
     final name = auth.currentAccount?.fullName ?? 'Pengguna';
-    final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
+    final avatarId = auth.currentAccount?.avatarId;
+    final photoBase64 = auth.currentAccount?.photoBase64;
 
     return Scaffold(
       appBar: AppBar(
@@ -88,16 +90,12 @@ class _HomePageState extends State<HomePage> {
               child: InkWell(
                 customBorder: const CircleBorder(),
                 onTap: () => setState(() => _tab = 3),
-                child: CircleAvatar(
+                child: UserAvatar(
+                  fullName: name,
+                  avatarId: avatarId,
+                  photoBase64: photoBase64,
                   radius: 16,
-                  backgroundColor: AppColors.primary,
-                  child: Text(
-                    initial,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                  fallbackColor: AppColors.primary,
                 ),
               ),
             ),
@@ -109,7 +107,7 @@ class _HomePageState extends State<HomePage> {
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
-            child: _buildTab(auth, accessibility, name, initial),
+            child: _buildTab(auth, accessibility, name),
           ),
         ),
       ),
@@ -146,13 +144,12 @@ class _HomePageState extends State<HomePage> {
     AuthController auth,
     AccessibilityController accessibility,
     String name,
-    String initial,
   ) {
     switch (_tab) {
       case 2:
         return _buildAiTab();
       case 3:
-        return _buildProfileTab(auth, accessibility, name, initial);
+        return _buildProfileTab(auth, accessibility, name);
       default:
         return _buildHomeTab(accessibility, name);
     }
@@ -220,13 +217,13 @@ class _HomePageState extends State<HomePage> {
                 icon: Icons.volunteer_activism,
                 label: 'Pendamping',
                 color: const Color(0xFFEA580C),
-                onTap: () => _comingSoon('Pendamping'),
+                onTap: () => Navigator.of(context).pushNamed('/companions'),
               ),
               _QuickAction(
                 icon: Icons.feedback_outlined,
                 label: 'Lapor',
                 color: const Color(0xFFDB2777),
-                onTap: () => _comingSoon('Lapor Hambatan'),
+                onTap: () => Navigator.of(context).pushNamed('/reports'),
               ),
             ],
           ),
@@ -287,7 +284,6 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// Data profil yang masih kosong (untuk banner "Lengkapi profil").
   List<String> _missingItems(
     AuthController auth,
     AccessibilityController accessibility,
@@ -355,7 +351,6 @@ class _HomePageState extends State<HomePage> {
     AuthController auth,
     AccessibilityController accessibility,
     String name,
-    String initial,
   ) {
     final account = auth.currentAccount;
     final textTheme = Theme.of(context).textTheme;
@@ -371,17 +366,12 @@ class _HomePageState extends State<HomePage> {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
       children: [
         Center(
-          child: CircleAvatar(
+          child: UserAvatar(
+            fullName: name,
+            avatarId: account?.avatarId,
+            photoBase64: account?.photoBase64,
             radius: 40,
-            backgroundColor: AppColors.primary,
-            child: Text(
-              initial,
-              style: const TextStyle(
-                fontSize: 32,
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
+            fallbackColor: AppColors.primary,
           ),
         ),
         const SizedBox(height: 12),
@@ -399,6 +389,20 @@ class _HomePageState extends State<HomePage> {
                   ?.copyWith(color: AppColors.textSecondary),
             ),
           ),
+          if ((account.bio ?? '').isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Center(
+              child: Text(
+                '"${account.bio!}"',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontStyle: FontStyle.italic,
+                  color: AppColors.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Center(
             child: Chip(
@@ -423,6 +427,14 @@ class _HomePageState extends State<HomePage> {
                 account.hasPhone ? account.phone! : 'Belum diisi',
                 warn: !account.hasPhone,
               ),
+              _InfoRow(
+                'Prodi / Fakultas',
+                (account.major ?? '').isNotEmpty ? account.major! : 'Belum diisi',
+              ),
+              _InfoRow(
+                'Angkatan',
+                (account.cohort ?? '').isNotEmpty ? account.cohort! : 'Belum diisi',
+              ),
               _InfoRow('Peran', account.role.label),
               if (isMahasiswa)
                 _InfoRow('Jenis disabilitas', categoryText,
@@ -442,8 +454,8 @@ class _HomePageState extends State<HomePage> {
               icon: Icons.edit_outlined,
               title: missing.isNotEmpty ? 'Lengkapi Profil' : 'Edit Profil',
               subtitle: auth.hasPassword
-                  ? 'Nama, no. telepon'
-                  : 'Nama, no. telepon, password',
+                  ? 'Foto avatar, nama, no. telepon, prodi & bio'
+                  : 'Foto avatar, nama, no. telepon, prodi, bio & password',
               onTap: () => Navigator.of(context).pushNamed('/complete-profile'),
             ),
             if (isMahasiswa)
@@ -726,8 +738,6 @@ class _FacilityCard extends StatelessWidget {
   }
 }
 
-// ------------------------------------------------- Banner & kartu profil
-
 class _CompleteProfileBanner extends StatelessWidget {
   final List<String> missing;
   final VoidCallback onComplete;
@@ -862,11 +872,12 @@ class _MenuCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
+    return Material(
+      color: Colors.white,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        side: const BorderSide(color: AppColors.border),
       ),
       child: Column(
         children: [

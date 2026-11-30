@@ -3,10 +3,11 @@ import 'package:provider/provider.dart';
 import '../../controllers/auth_controller.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/accessible_button.dart';
+import '../../models/user_account.dart';
 
 /// Boundary: OnboardingPage
-/// Sambutan untuk user baru (setelah daftar dengan Google), berupa
-/// beberapa slide "Lanjut" sebelum masuk ke Beranda.
+/// Sambutan untuk user baru (setelah daftar via email atau Google), berupa
+/// beberapa slide "Lanjut" sebelum masuk ke Dashboard masing-masing peran.
 class OnboardingPage extends StatefulWidget {
   const OnboardingPage({super.key});
 
@@ -33,44 +34,68 @@ class _OnboardingPageState extends State<OnboardingPage> {
     super.dispose();
   }
 
-  List<_Slide> _slides(String firstName) => [
+  List<_Slide> _slidesForRole(String firstName, UserRole? role) {
+    if (role == UserRole.pendamping) {
+      return [
         _Slide(
           Icons.waving_hand_outlined,
-          AppColors.primary,
+          const Color(0xFF0D9488),
           'Selamat datang, $firstName!',
-          'Akunmu sudah dibuat dengan Google. Difa+ membantu mahasiswa disabilitas '
-              'mengakses kampus dan materi kuliah dengan lebih mudah.',
+          'Akun relawan pendampingmu sudah aktif. Bersama Difa+, kamu membantu '
+              'mewujudkan kampus yang inklusif dan ramah disabilitas.',
+        ),
+        const _Slide(
+          Icons.assignment_turned_in_outlined,
+          AppColors.primary,
+          'Terima & kelola tugas pendampingan',
+          'Admin ULD akan mencocokkan permintaan mahasiswa sesuai jadwalmu. '
+              'Pantau jadwal dan tandai tugas selesai langsung dari beranda.',
         ),
         const _Slide(
           Icons.map_outlined,
-          Color(0xFF0D9488),
-          'Peta kampus yang aksesibel',
-          'Temukan ramp, lift, dan toilet difabel. Untuk pengguna netra tersedia '
-              'mode suara.',
-        ),
-        const _Slide(
-          Icons.auto_awesome,
-          Color(0xFF7C3AED),
-          'Materi dan pendamping',
-          'Ubah materi kuliah ke audio atau teks, dan cari pendamping sesuai '
-              'kebutuhanmu. Fitur ini segera hadir.',
-        ),
-        const _Slide(
-          Icons.verified_user_outlined,
           Color(0xFFEA580C),
-          'Lengkapi profilmu',
-          'Karena masuk dengan Google, no. telepon, jenis disabilitas, dan password '
-              'belum terisi. Lengkapi lewat banner di Beranda atau menu Profil.',
+          'Panduan rute & lapor kendala',
+          'Gunakan Peta Kampus aksesibel untuk memandu perjalanan dan laporkan '
+              'hambatan fasilitas jika ditemukan di lapangan.',
         ),
       ];
+    }
 
-  void _finish() {
-    Navigator.of(context).pushNamedAndRemoveUntil('/home', (route) => false);
+    return [
+      _Slide(
+        Icons.waving_hand_outlined,
+        AppColors.primary,
+        'Selamat datang, $firstName!',
+        'Akunmu sudah dibuat. Difa+ membantu mahasiswa disabilitas '
+            'mengakses kampus dan materi kuliah dengan lebih mudah.',
+      ),
+      const _Slide(
+        Icons.map_outlined,
+        Color(0xFF0D9488),
+        'Peta kampus yang aksesibel',
+        'Temukan ramp, lift, dan toilet difabel. Untuk pengguna netra tersedia '
+            'mode suara.',
+      ),
+      const _Slide(
+        Icons.volunteer_activism_outlined,
+        Color(0xFF7C3AED),
+        'Ajukan pendamping & lapor kendala',
+        'Minta bantuan relawan pendamping untuk mobilitas atau ujian, serta '
+            'laporkan hambatan fasilitas kampus langsung ke ULD.',
+      ),
+    ];
   }
 
-  void _next(int last) {
+  void _finish(UserRole? role) {
+    final targetRoute = role == UserRole.uld
+        ? '/uld'
+        : (role == UserRole.pendamping ? '/companion-home' : '/home');
+    Navigator.of(context).pushNamedAndRemoveUntil(targetRoute, (route) => false);
+  }
+
+  void _next(int last, UserRole? role) {
     if (_index >= last) {
-      _finish();
+      _finish(role);
     } else {
       _controller.nextPage(
         duration: const Duration(milliseconds: 280),
@@ -81,10 +106,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
 
   @override
   Widget build(BuildContext context) {
-    final name = context.watch<AuthController>().currentAccount?.fullName ?? '';
+    final account = context.watch<AuthController>().currentAccount;
+    final name = account?.fullName ?? '';
+    final role = account?.role;
     final firstName =
         name.trim().isEmpty ? 'teman' : name.trim().split(' ').first;
-    final slides = _slides(firstName);
+    final slides = _slidesForRole(firstName, role);
     final last = slides.length - 1;
     final textTheme = Theme.of(context).textTheme;
 
@@ -100,7 +127,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: _finish,
+                      onPressed: () => _finish(role),
                       child: const Text('Lewati'),
                     ),
                   ),
@@ -165,7 +192,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   const SizedBox(height: 24),
                   AccessibleButton(
                     label: _index == last ? 'Mulai' : 'Lanjut',
-                    onPressed: () => _next(last),
+                    onPressed: () => _next(last, role),
                   ),
                 ],
               ),
