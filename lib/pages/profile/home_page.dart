@@ -6,6 +6,7 @@ import '../../controllers/accessibility_controller.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/map_controller.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/services/tts_service.dart';
 import '../../core/widgets/accessible_button.dart';
 import '../../core/widgets/difa_logo.dart';
 import '../../core/widgets/scene_illustration.dart';
@@ -385,13 +386,40 @@ class _HomePageState extends State<HomePage> {
     textAlign: TextAlign.center,
   ),
 ],
-          if (_materialText != null) ...[
+                    if (_materialText != null) ...[
             const SizedBox(height: 12),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 120),
+              constraints: const BoxConstraints(maxHeight: 80),
               child: SingleChildScrollView(
                 child: Text(_materialText!),
               ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 60,
+                    child: FilledButton.icon(
+                      onPressed: () =>
+                          TtsService.instance.speak(_materialText!),
+                      icon: const Icon(Icons.volume_up),
+                      label: const Text('Bacakan'),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SizedBox(
+                    height: 60,
+                    child: OutlinedButton.icon(
+                      onPressed: () => TtsService.instance.stop(),
+                      icon: const Icon(Icons.stop),
+                      label: const Text('Berhenti'),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ],
