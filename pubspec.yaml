@@ -24,6 +24,7 @@ dependencies:
 
   cupertino_icons: ^1.0.8
   file_picker: ^13.4.1
+  archive: ^4.7.1
 
 dev_dependencies:
   flutter_test:

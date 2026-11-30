@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/services/tts_service.dart';
 import '../services_external/ai_conversion_service.dart';
+import '../core/services/pptx_text_reader.dart';
 
 enum ConversionStatus { idle, converting, success, error, cancelled }
 
@@ -39,9 +40,13 @@ class ConversionController extends ChangeNotifier {
     _errorMessage = null;
 
     // Determine Conversion Format: format didukung?
-    if (!file.name.toLowerCase().endsWith('.txt')) {
+        final lowerName = file.name.toLowerCase();
+    final isTxt = lowerName.endsWith('.txt');
+    final isPptx = lowerName.endsWith('.pptx');
+    if (!isTxt && !isPptx) {
       _status = ConversionStatus.error;
-      _errorMessage = 'Format file belum didukung. Saat ini baru file .txt.';
+      _errorMessage =
+          'Format file belum didukung. Saat ini baru file .txt dan .pptx.';
       notifyListeners();
       return;
     }
@@ -52,7 +57,15 @@ class ConversionController extends ChangeNotifier {
 
     try {
       final bytes = await file.readAsBytes();
-      final text = utf8.decode(bytes, allowMalformed: true);
+            final text = isPptx
+          ? PptxTextReader.extractText(bytes)
+          : utf8.decode(bytes, allowMalformed: true);
+      if (text.trim().isEmpty) {
+        _errorMessage = 'Tidak ada teks yang bisa dibaca di file ini.';
+        _status = ConversionStatus.error;
+        notifyListeners();
+        return;
+      }
       final result = await AiConversionService.instance.processConversion(
         material: text,
         targetFormat: 'audio',
