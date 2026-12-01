@@ -1182,6 +1182,30 @@
                       "x":  970,
                       "y":  430,
                       "type":  "junction"
+                  },
+                  {
+                      "id":  "G1-L1-J_MM",
+                      "floor":  1,
+                      "name":  "Lobi tengah Lantai 1",
+                      "x":  880,
+                      "y":  583,
+                      "type":  "junction"
+                  },
+                  {
+                      "id":  "G1-L1-J_MC",
+                      "floor":  1,
+                      "name":  "Lobi depan Pintu Utama",
+                      "x":  983,
+                      "y":  583,
+                      "type":  "junction"
+                  },
+                  {
+                      "id":  "G1-L1-J_BV",
+                      "floor":  1,
+                      "name":  "Koridor bawah Videotron",
+                      "x":  1170,
+                      "y":  720,
+                      "type":  "junction"
                   }
               ],
     "edges":  [
@@ -1340,13 +1364,6 @@
                       "wheelchair":  true
                   },
                   {
-                      "from":  "G1-L1-J_BU",
-                      "to":  "G1-L1-J_BR",
-                      "length_px":  370,
-                      "type":  "corridor",
-                      "wheelchair":  true
-                  },
-                  {
                       "from":  "G1-L1-J_BR",
                       "to":  "G1-L1-R000",
                       "length_px":  25,
@@ -1357,13 +1374,6 @@
                       "from":  "G1-L1-R000",
                       "to":  "G1-L1-R001",
                       "length_px":  60,
-                      "type":  "corridor",
-                      "wheelchair":  true
-                  },
-                  {
-                      "from":  "G1-L1-J_TM",
-                      "to":  "G1-L1-J_BM",
-                      "length_px":  305,
                       "type":  "corridor",
                       "wheelchair":  true
                   },
@@ -2120,6 +2130,55 @@
                       "from":  "G1-L5-J_EMG",
                       "to":  "G1-L5-EMG",
                       "length_px":  115,
+                      "type":  "corridor",
+                      "wheelchair":  true
+                  },
+                  {
+                      "from":  "G1-L1-J_TM",
+                      "to":  "G1-L1-J_MM",
+                      "length_px":  168,
+                      "type":  "corridor",
+                      "wheelchair":  true
+                  },
+                  {
+                      "from":  "G1-L1-J_MM",
+                      "to":  "G1-L1-J_BM",
+                      "length_px":  137,
+                      "type":  "corridor",
+                      "wheelchair":  true
+                  },
+                  {
+                      "from":  "G1-L1-J_ML",
+                      "to":  "G1-L1-J_MM",
+                      "length_px":  240,
+                      "type":  "corridor",
+                      "wheelchair":  true
+                  },
+                  {
+                      "from":  "G1-L1-J_MM",
+                      "to":  "G1-L1-J_MC",
+                      "length_px":  103,
+                      "type":  "corridor",
+                      "wheelchair":  true
+                  },
+                  {
+                      "from":  "G1-L1-J_MC",
+                      "to":  "G1-L1-J_BU",
+                      "length_px":  137,
+                      "type":  "corridor",
+                      "wheelchair":  true
+                  },
+                  {
+                      "from":  "G1-L1-J_BU",
+                      "to":  "G1-L1-J_BV",
+                      "length_px":  187,
+                      "type":  "corridor",
+                      "wheelchair":  true
+                  },
+                  {
+                      "from":  "G1-L1-J_BV",
+                      "to":  "G1-L1-J_BR",
+                      "length_px":  183,
                       "type":  "corridor",
                       "wheelchair":  true
                   }

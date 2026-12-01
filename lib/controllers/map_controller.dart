@@ -27,6 +27,12 @@ class MapController extends ChangeNotifier {
   /// Radius deteksi (dalam piksel kanvas 2000x1125) agar titik tunggu aktif.
   static const double transferAutoTriggerRadiusPx = 55.0;
 
+  /// Jeda singkat saat keluar jalur sebelum sistem otomatis menghitung ulang rute.
+  static const Duration autoRerouteDelay = Duration(milliseconds: 450);
+
+  /// Jeda minimum antar auto re-route agar tidak terlalu sering memicu saat joystick digeser.
+  static const Duration autoRerouteCooldown = Duration(milliseconds: 700);
+
   MapLoadStatus status = MapLoadStatus.idle;
   CampusMap? campusMap;
   final Set<MapFilter> activeFilters = {};
@@ -37,6 +43,7 @@ class MapController extends ChangeNotifier {
   CampusRoute? activeRoute;
   String? routeError;
   VerticalAccessMode verticalAccessMode = VerticalAccessMode.auto;
+  bool _lastWheelchairOnly = false;
 
   // --- State Simulasi Lokasi Mahasiswa Disabilitas ---
   double simX = 0.5;
@@ -46,6 +53,14 @@ class MapController extends ChangeNotifier {
   bool hasSimPosition = false;
   RouteProgress? routeProgress;
   CampusLocation? nearestLandmark;
+
+  // --- State Auto Re-Route saat Keluar Jalur ---
+  Timer? _autoRerouteTimer;
+  Timer? _rerouteNoticeTimer;
+  DateTime? _offRouteSince;
+  DateTime? _lastAutoRerouteAt;
+  bool isAutoRerouting = false;
+  bool showAutoReroutedNotice = false;
 
   // --- State Waktu Tunggu 1 Detik Pindah Lantai Otomatis ---
   Timer? _transferDwellTimer;
@@ -78,6 +93,8 @@ class MapController extends ChangeNotifier {
   Future<void> showCampusMap() async {
     stopAutoWalk(notify: false);
     _cancelTransferDwell(notify: false);
+    _cancelAutoReroute(notify: false);
+    _clearRerouteNotice(notify: false);
     status = MapLoadStatus.loading;
     searchQuery = '';
     activeFilters.clear();
@@ -207,6 +224,7 @@ class MapController extends ChangeNotifier {
   /// - Profil Fisik -> Pintu Samping (Ramp)
   /// - Non-Fisik    -> Pintu Utama (Tangga)
   void ensureDefaultStart({required bool wheelchairOnly}) {
+    _lastWheelchairOnly = wheelchairOnly;
     if (campusMap == null) return;
     if (startLocationId == null) {
       final preferredId = wheelchairOnly ? 'G1-L1-E_SMP' : 'G1-L1-E_UTM';
@@ -243,8 +261,11 @@ class MapController extends ChangeNotifier {
     required bool wheelchairOnly,
     bool keepStudentPosition = false,
   }) {
+    _lastWheelchairOnly = wheelchairOnly;
     stopAutoWalk(notify: false);
     _cancelTransferDwell(notify: false);
+    _cancelAutoReroute(notify: false);
+    _clearRerouteNotice(notify: false);
     routeError = null;
     final map = campusMap;
     final startId = startLocationId;
@@ -299,35 +320,72 @@ class MapController extends ChangeNotifier {
     return true;
   }
 
-  /// Hitung ulang rute dari posisi mahasiswa simulasi saat ini menuju tujuan terpilih.
-  bool calculateRouteFromCurrentPosition({required bool wheelchairOnly}) {
+  /// Hitung ulang rute langsung dari koordinat posisi mahasiswa simulasi saat ini
+  /// menuju ruangan tujuan terpilih (memproyeksikan ke koridor terdekat di lantai aktif).
+  bool calculateRouteFromCurrentPosition({
+    required bool wheelchairOnly,
+    bool isAutomatic = false,
+  }) {
+    _lastWheelchairOnly = wheelchairOnly;
     final map = campusMap;
-    if (map == null || !hasSimPosition) {
+    final endId = selectedLocation?.id;
+    if (map == null || !hasSimPosition || endId == null) {
       return calculateRoute(wheelchairOnly: wheelchairOnly);
     }
 
-    final nearest = map.nearestNode(
+    stopAutoWalk(notify: false);
+    _cancelTransferDwell(notify: false);
+    _cancelAutoReroute(notify: false);
+    routeError = null;
+
+    final result = RouteFinder.findRouteFromPosition(
+      map: map,
       normX: simX,
       normY: simY,
       floor: simFloor,
+      endId: endId,
       wheelchairOnly: wheelchairOnly,
+      verticalMode: wheelchairOnly
+          ? VerticalAccessMode.liftOnly
+          : verticalAccessMode,
     );
-    if (nearest == null) {
-      routeError = 'Tidak ditemukan titik koridor terdekat dari posisi saat ini.';
+
+    if (result == null) {
+      routeError = wheelchairOnly
+          ? 'Tidak ditemukan rute ramah kursi roda dari posisi saat ini.'
+          : 'Rute dari posisi saat ini tidak ditemukan.';
       notifyListeners();
       return false;
     }
 
-    startLocationId = nearest.id;
-    return calculateRoute(
-      wheelchairOnly: wheelchairOnly,
-      keepStudentPosition: true,
+    activeRoute = result;
+    _transferCooldownUntil = null;
+    _resetVoiceTracking();
+    activeFloor = simFloor;
+    _recomputeProgress(
+      emitVoice: false,
+      checkAutoTransfer: true,
+      checkAutoReroute: false,
     );
+
+    if (isAutomatic) {
+      _lastAutoRerouteAt = DateTime.now();
+      _triggerReroutedNotice();
+      final nextInstr = _currentStepInstruction();
+      _emitVoicePrompt(
+        'Keluar jalur, rute diperbarui otomatis. ${nextInstr ?? ''}'.trim(),
+      );
+    }
+
+    notifyListeners();
+    return true;
   }
 
   void clearRoute() {
     stopAutoWalk(notify: false);
     _cancelTransferDwell(notify: false);
+    _cancelAutoReroute(notify: false);
+    _clearRerouteNotice(notify: false);
     activeRoute = null;
     routeError = null;
     routeProgress = null;
@@ -344,7 +402,9 @@ class MapController extends ChangeNotifier {
   void resetStudentToStart() {
     stopAutoWalk(notify: false);
     _cancelTransferDwell(notify: false);
-    final node = activeRoute?.start ?? startLocation ?? startLocations.firstOrNull;
+    _cancelAutoReroute(notify: false);
+    _clearRerouteNotice(notify: false);
+    final node = startLocation ?? activeRoute?.start ?? startLocations.firstOrNull;
     if (node == null) return;
     _placeStudentAtNode(node);
     activeFloor = simFloor;
@@ -380,7 +440,11 @@ class MapController extends ChangeNotifier {
     }
 
     _updateNearestLandmark();
-    _recomputeProgress(emitVoice: true, checkAutoTransfer: true);
+    _recomputeProgress(
+      emitVoice: true,
+      checkAutoTransfer: true,
+      checkAutoReroute: true,
+    );
     notifyListeners();
   }
 
@@ -686,11 +750,13 @@ class MapController extends ChangeNotifier {
   void _recomputeProgress({
     required bool emitVoice,
     required bool checkAutoTransfer,
+    bool checkAutoReroute = false,
   }) {
     final route = activeRoute;
     if (route == null || !hasSimPosition) {
       routeProgress = null;
       _cancelTransferDwell(notify: false);
+      _cancelAutoReroute(notify: false);
       return;
     }
 
@@ -703,6 +769,12 @@ class MapController extends ChangeNotifier {
 
     if (checkAutoTransfer) {
       _evaluateAutoTransferDwell();
+    }
+
+    if (checkAutoReroute) {
+      _evaluateAutoReroute();
+      // Jika auto re-route langsung memperbarui activeRoute, hentikan evaluasi lama
+      if (activeRoute != route) return;
     }
 
     if (!emitVoice) {
@@ -724,9 +796,7 @@ class MapController extends ChangeNotifier {
 
     if (progress.isOffRoute && !_wasOffRoute) {
       _wasOffRoute = true;
-      _emitVoicePrompt(
-        'Anda keluar dari jalur rute. Kembali ke jalur atau tekan hitung ulang rute.',
-      );
+      // Saat auto re-route sedang menyiapkan rute baru, tidak perlu spam pengumuman tombol manual
       return;
     } else if (!progress.isOffRoute) {
       _wasOffRoute = false;
@@ -743,6 +813,96 @@ class MapController extends ChangeNotifier {
         _emitVoicePrompt(instr);
       }
     }
+  }
+
+  /// Otomatis menghitung ulang rute ketika mahasiswa keluar dari jalur tanpa perlu menekan tombol.
+  void _evaluateAutoReroute() {
+    if (isAutoWalking || isWaitingFloorTransfer) {
+      _cancelAutoReroute(notify: false);
+      return;
+    }
+
+    final progress = routeProgress;
+    if (progress == null || !progress.isOffRoute || progress.hasArrived) {
+      _cancelAutoReroute(notify: false);
+      return;
+    }
+
+    final now = DateTime.now();
+    _offRouteSince ??= now;
+
+    // Cek jeda cooldown sejak auto re-route terakhir
+    Duration waitDuration = autoRerouteDelay;
+    if (_lastAutoRerouteAt != null) {
+      final elapsedSinceLast = now.difference(_lastAutoRerouteAt!);
+      if (elapsedSinceLast < autoRerouteCooldown) {
+        final remainingCooldown = autoRerouteCooldown - elapsedSinceLast;
+        if (remainingCooldown > waitDuration) {
+          waitDuration = remainingCooldown;
+        }
+      }
+    }
+
+    // Jika mahasiswa sudah terus berada di luar jalur melampaui jeda -> langsung re-route!
+    final offRouteElapsed = now.difference(_offRouteSince!);
+    final cooldownPassed = _lastAutoRerouteAt == null ||
+        now.difference(_lastAutoRerouteAt!) >= autoRerouteCooldown;
+    if (offRouteElapsed >= autoRerouteDelay && cooldownPassed) {
+      _performAutoReroute();
+      return;
+    }
+
+    if (_autoRerouteTimer == null) {
+      isAutoRerouting = true;
+      _autoRerouteTimer = Timer(waitDuration, _performAutoReroute);
+    }
+  }
+
+  void _performAutoReroute() {
+    _autoRerouteTimer?.cancel();
+    _autoRerouteTimer = null;
+    isAutoRerouting = false;
+    _offRouteSince = null;
+
+    if (activeRoute == null ||
+        isAutoWalking ||
+        isWaitingFloorTransfer ||
+        routeProgress == null ||
+        !routeProgress!.isOffRoute) {
+      notifyListeners();
+      return;
+    }
+
+    calculateRouteFromCurrentPosition(
+      wheelchairOnly: _lastWheelchairOnly,
+      isAutomatic: true,
+    );
+  }
+
+  void _cancelAutoReroute({bool notify = true}) {
+    _autoRerouteTimer?.cancel();
+    _autoRerouteTimer = null;
+    final changed = isAutoRerouting || _offRouteSince != null;
+    isAutoRerouting = false;
+    _offRouteSince = null;
+    if (notify && changed) notifyListeners();
+  }
+
+  void _triggerReroutedNotice() {
+    _rerouteNoticeTimer?.cancel();
+    showAutoReroutedNotice = true;
+    _rerouteNoticeTimer = Timer(const Duration(milliseconds: 2400), () {
+      showAutoReroutedNotice = false;
+      notifyListeners();
+    });
+  }
+
+  void _clearRerouteNotice({bool notify = true}) {
+    _rerouteNoticeTimer?.cancel();
+    _rerouteNoticeTimer = null;
+    final had = showAutoReroutedNotice;
+    showAutoReroutedNotice = false;
+    if (notify && had) notifyListeners();
   }
 
   String? _currentStepInstruction() {
@@ -771,6 +931,8 @@ class MapController extends ChangeNotifier {
   void dispose() {
     _autoWalkTimer?.cancel();
     _transferDwellTimer?.cancel();
+    _autoRerouteTimer?.cancel();
+    _rerouteNoticeTimer?.cancel();
     super.dispose();
   }
 }

@@ -205,4 +205,48 @@ void main() {
       expect(t.targetNode.id, endsWith('B'), reason: 'Muncul di Lt ${f - 1} harus di tangga bawah');
     }
   });
+
+  test('keluar jalur otomatis re-route tanpa tombol, termasuk dari tengah & bawah Lantai 1 (kursi roda)', () async {
+    final controller = MapController(mapsService: _FileMapsService());
+    await controller.showCampusMap();
+    controller.ensureDefaultStart(wheelchairOnly: true);
+
+    // Pilih tujuan di Lantai 3 (mode kursi roda) dari Pintu Samping (Ramp)
+    // Rute awal memakai koridor kanan atas -> Lift kanan (jauh dari tengah-bawah & bawah)
+    controller.setSelectedLocation('G1-L3-R002');
+    expect(controller.calculateRoute(wheelchairOnly: true), isTrue);
+
+    // 1. Geser keluar jalur ke tengah lobi Lantai 1 (x=920, y=580)
+    const midX = 920 / CampusMap.canvasWidth;
+    const midY = 580 / CampusMap.canvasHeight;
+    controller.moveStudentBy(midX - controller.simX, midY - controller.simY);
+
+    expect(controller.routeProgress!.isOffRoute, isTrue);
+    expect(controller.isAutoRerouting, isTrue);
+
+    // Tunggu ~600ms -> harus otomatis re-route tanpa klik tombol apa pun!
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(controller.activeRoute, isNotNull);
+    expect(controller.activeRoute!.edges.any((e) => e.type == 'stairs'), isFalse);
+    expect(controller.routeProgress!.isOffRoute, isFalse);
+    expect(controller.routeProgress!.distanceFromRoutePx, lessThan(5.0));
+    expect(controller.showAutoReroutedNotice, isTrue);
+
+    // 2. Geser lagi ke bagian bawah Lantai 1 dekat Pintu Utama (x=983, y=880)
+    await Future<void>.delayed(const Duration(milliseconds: 750));
+    const bottomX = 983 / CampusMap.canvasWidth;
+    const bottomY = 880 / CampusMap.canvasHeight;
+    controller.moveStudentBy(bottomX - controller.simX, bottomY - controller.simY);
+
+    expect(controller.routeProgress!.isOffRoute, isTrue);
+
+    // Tunggu auto re-route -> harus ada rute ramah kursi roda langsung dari bawah Lt 1!
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    expect(controller.activeRoute, isNotNull);
+    expect(controller.activeRoute!.edges.any((e) => e.type == 'stairs'), isFalse);
+    expect(controller.routeProgress!.isOffRoute, isFalse);
+    expect(controller.routeProgress!.distanceFromRoutePx, lessThan(5.0));
+
+    controller.dispose();
+  });
 }

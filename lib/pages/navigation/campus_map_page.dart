@@ -431,9 +431,10 @@ class _CampusMapPageState extends State<CampusMapPage>
                               ),
                             ),
 
-                          // Lapis 3: Pin Titik Awal (muncul saat navigasi aktif, atau jika dipilih)
+                          // Lapis 3: Pin Titik Awal (sembunyikan bila rute dimulai dari posisi live mahasiswa)
                           if (route != null &&
                               startLoc != null &&
+                              startLoc.id != RouteFinder.virtualStartId &&
                               startLoc.floor == floor)
                             _buildEndpointMarker(
                               location: startLoc,
@@ -1091,17 +1092,20 @@ class _CampusMapPageState extends State<CampusMapPage>
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: const Color(0xFFFCD34D)),
                   ),
-                  child: Row(
+                  child: const Row(
                     children: [
-                      const Icon(
-                        Icons.warning_amber_rounded,
-                        color: Color(0xFFB45309),
-                        size: 20,
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: Color(0xFFB45309),
+                        ),
                       ),
-                      const SizedBox(width: 8),
-                      const Expanded(
+                      SizedBox(width: 10),
+                      Expanded(
                         child: Text(
-                          'Keluar dari jalur rute. Kembali ke jalur atau hitung ulang dari posisi ini.',
+                          'Keluar dari jalur • menghitung ulang rute otomatis...',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -1109,51 +1113,80 @@ class _CampusMapPageState extends State<CampusMapPage>
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      TextButton(
-                        onPressed: () => _handleCalculateRoute(
-                          controller,
-                          isFisik,
-                          fromCurrentPosition: true,
-                        ),
-                        child: const Text('Rute Ulang'),
-                      ),
                     ],
                   ),
                 )
               else if (activeStepText != null)
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceTint,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        pendingTransfer != null
-                            ? (pendingTransfer.edgeType == 'lift'
-                                ? Icons.elevator
-                                : Icons.stairs)
-                            : Icons.navigation_rounded,
-                        size: 18,
-                        color: pendingTransfer != null
-                            ? const Color(0xFF7C3AED)
-                            : scheme.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          activeStepText,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (controller.showAutoReroutedNotice) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFDBEAFE),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.autorenew,
+                              size: 16,
+                              color: scheme.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Rute diperbarui otomatis dari posisi saat ini',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
+                      const SizedBox(height: 6),
                     ],
-                  ),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceTint,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            pendingTransfer != null
+                                ? (pendingTransfer.edgeType == 'lift'
+                                    ? Icons.elevator
+                                    : Icons.stairs)
+                                : Icons.navigation_rounded,
+                            size: 18,
+                            color: pendingTransfer != null
+                                ? const Color(0xFF7C3AED)
+                                : scheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              activeStepText,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
             ],
 

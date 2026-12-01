@@ -360,6 +360,228 @@ class RouteFinder {
   /// Estimasi default: 100 px ≈ 5 meter (0.05 m/px) saat scale_m_per_px null.
   static const double defaultMetersPerPx = 0.05;
 
+  static const String virtualStartId = '__sim_current_pos__';
+  static const String virtualSnapId = '__sim_snap__';
+
+  /// Menghitung rute langsung dari koordinat posisi mahasiswa saat ini (normX, normY, floor)
+  /// dengan memproyeksikan titik tersebut ke segmen koridor terdekat yang dapat dilalui.
+  static CampusRoute? findRouteFromPosition({
+    required CampusMap map,
+    required double normX,
+    required double normY,
+    required int floor,
+    required String endId,
+    required bool wheelchairOnly,
+    VerticalAccessMode verticalMode = VerticalAccessMode.auto,
+  }) {
+    final endNode = map.nodeById(endId);
+    if (endNode == null) return null;
+
+    final px = normX * CampusMap.canvasWidth;
+    final py = normY * CampusMap.canvasHeight;
+
+    // Jika mahasiswa sudah berada tepat di depan pintu tujuan
+    if (floor == endNode.floor &&
+        _hypot(px - endNode.pixelX, py - endNode.pixelY) <= 45.0) {
+      return findRoute(
+        map: map,
+        startId: endId,
+        endId: endId,
+        wheelchairOnly: wheelchairOnly,
+        verticalMode: verticalMode,
+      );
+    }
+
+    final effectiveMode =
+        wheelchairOnly ? VerticalAccessMode.liftOnly : verticalMode;
+
+    // 1. Cari proyeksi titik terdekat pada semua segmen koridor/jalan di lantai yang sama
+    CampusLocation? bestA;
+    CampusLocation? bestB;
+    double bestQx = px;
+    double bestQy = py;
+    double bestDist = double.infinity;
+
+    for (final edge in map.edges) {
+      if (wheelchairOnly && !edge.wheelchair) continue;
+      final a = map.nodeById(edge.from);
+      final b = map.nodeById(edge.to);
+      if (a == null || b == null) continue;
+      if (a.floor != floor || b.floor != floor) continue;
+
+      final touchesStairs = a.type == 'stairs' || b.type == 'stairs';
+      final touchesLift = a.type == 'lift' || b.type == 'lift';
+      if (effectiveMode == VerticalAccessMode.liftOnly && touchesStairs) {
+        continue;
+      }
+      if (effectiveMode == VerticalAccessMode.stairsPreferred && touchesLift) {
+        continue;
+      }
+      // Jangan menempel ke segmen tangga pintu utama saat mode kursi roda
+      if (wheelchairOnly &&
+          (!a.isWheelchairAccessible || !b.isWheelchairAccessible)) {
+        continue;
+      }
+
+      final abx = b.pixelX - a.pixelX;
+      final aby = b.pixelY - a.pixelY;
+      final lenSq = abx * abx + aby * aby;
+      double t = 0.0;
+      if (lenSq > 1e-6) {
+        t = ((px - a.pixelX) * abx + (py - a.pixelY) * aby) / lenSq;
+        t = t.clamp(0.0, 1.0);
+      }
+      final qx = a.pixelX + t * abx;
+      final qy = a.pixelY + t * aby;
+      final d = _hypot(px - qx, py - qy);
+
+      if (d < bestDist) {
+        bestDist = d;
+        bestA = a;
+        bestB = b;
+        bestQx = qx;
+        bestQy = qy;
+      }
+    }
+
+    // Cadangan jika tidak ada edge valid di lantai tersebut -> cari node terdekat
+    if (bestA == null || bestB == null) {
+      final fallback = map.nearestNode(
+        normX: normX,
+        normY: normY,
+        floor: floor,
+        wheelchairOnly: wheelchairOnly,
+      );
+      if (fallback == null) return null;
+      return findRoute(
+        map: map,
+        startId: fallback.id,
+        endId: endId,
+        wheelchairOnly: wheelchairOnly,
+        verticalMode: verticalMode,
+      );
+    }
+
+    // 2. Buat node virtual tepat di posisi mahasiswa & hubungkan ke segmen koridor terdekat
+    final virtualStart = CampusLocation(
+      id: virtualStartId,
+      name: 'Posisi Saat Ini',
+      shortName: 'Posisi Saat Ini',
+      building: map.buildingName,
+      floor: floor,
+      type: 'junction',
+      pixelX: px,
+      pixelY: py,
+      x: normX,
+      y: normY,
+      audioDescription: 'Posisi Anda saat ini di Lantai $floor.',
+    );
+
+    final extraNodes = <CampusLocation>[virtualStart];
+    final extraEdges = <CampusEdge>[];
+
+    final distToA = _hypot(bestQx - bestA.pixelX, bestQy - bestA.pixelY);
+    final distToB = _hypot(bestQx - bestB.pixelX, bestQy - bestB.pixelY);
+
+    if (distToA <= 15.0) {
+      extraEdges.add(
+        CampusEdge(
+          from: virtualStartId,
+          to: bestA.id,
+          weightPx: math.max(1.0, _hypot(px - bestA.pixelX, py - bestA.pixelY)),
+          type: 'corridor',
+          wheelchair: true,
+        ),
+      );
+    } else if (distToB <= 15.0) {
+      extraEdges.add(
+        CampusEdge(
+          from: virtualStartId,
+          to: bestB.id,
+          weightPx: math.max(1.0, _hypot(px - bestB.pixelX, py - bestB.pixelY)),
+          type: 'corridor',
+          wheelchair: true,
+        ),
+      );
+    } else if (bestDist <= 15.0) {
+      // Mahasiswa sudah tepat di garis koridor -> sambungkan langsung ke A dan B
+      extraEdges.addAll([
+        CampusEdge(
+          from: virtualStartId,
+          to: bestA.id,
+          weightPx: math.max(1.0, distToA),
+          type: 'corridor',
+          wheelchair: true,
+        ),
+        CampusEdge(
+          from: virtualStartId,
+          to: bestB.id,
+          weightPx: math.max(1.0, distToB),
+          type: 'corridor',
+          wheelchair: true,
+        ),
+      ]);
+    } else {
+      // Mahasiswa di samping koridor (mis. lobi tengah / bawah) -> tarik garis lurus ke koridor
+      final snapNode = CampusLocation(
+        id: virtualSnapId,
+        name: 'Koridor terdekat',
+        shortName: 'Koridor',
+        building: map.buildingName,
+        floor: floor,
+        type: 'junction',
+        pixelX: bestQx,
+        pixelY: bestQy,
+        x: bestQx / CampusMap.canvasWidth,
+        y: bestQy / CampusMap.canvasHeight,
+        audioDescription: 'Koridor terdekat di Lantai $floor.',
+      );
+      extraNodes.add(snapNode);
+      extraEdges.addAll([
+        CampusEdge(
+          from: virtualStartId,
+          to: virtualSnapId,
+          weightPx: math.max(1.0, bestDist),
+          type: 'corridor',
+          wheelchair: true,
+        ),
+        CampusEdge(
+          from: virtualSnapId,
+          to: bestA.id,
+          weightPx: math.max(1.0, distToA),
+          type: 'corridor',
+          wheelchair: true,
+        ),
+        CampusEdge(
+          from: virtualSnapId,
+          to: bestB.id,
+          weightPx: math.max(1.0, distToB),
+          type: 'corridor',
+          wheelchair: true,
+        ),
+      ]);
+    }
+
+    final augmentedMap = CampusMap(
+      buildingName: map.buildingName,
+      floors: map.floors,
+      scaleMetersPerPx: map.scaleMetersPerPx,
+      allNodes: [...map.allNodes, ...extraNodes],
+      locations: map.locations,
+      startLocations: map.startLocations,
+      edges: [...map.edges, ...extraEdges],
+      selectedLocationId: map.selectedLocationId,
+    );
+
+    return findRoute(
+      map: augmentedMap,
+      startId: virtualStartId,
+      endId: endId,
+      wheelchairOnly: wheelchairOnly,
+      verticalMode: verticalMode,
+    );
+  }
+
   static CampusRoute? findRoute({
     required CampusMap map,
     required String startId,
