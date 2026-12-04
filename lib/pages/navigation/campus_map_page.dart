@@ -63,26 +63,62 @@ class _CampusMapPageState extends State<CampusMapPage>
   bool get _isFisik =>
       context.read<AccessibilityController>().profile?.isFisik ?? false;
 
-  /// openCampusMapMenu() -> MapController.showCampusMap()
+  /// openCampusMapMenu() -> MapController.showCampusMap() + tangani deep-link arguments
   Future<void> openCampusMapMenu() async {
     final controller = context.read<MapController>();
     final isNetra = _isNetra;
     final isFisik = _isFisik;
+
+    // Baca argumen navigasi jika dibuka dari pencarian / shortcut rute / kartu fasilitas
+    final rawArgs = ModalRoute.of(context)?.settings.arguments;
+    final args = rawArgs is Map<String, dynamic> ? rawArgs : null;
+    final String? targetRoomId = args?['targetRoomId'] as String?;
+    final int? selectedFloor = args?['selectedFloor'] as int?;
+    final String? customStartId = args?['startLocationId'] as String?;
+    final bool autoCalculateRoute = args?['autoCalculateRoute'] == true;
+
     _searchController.clear();
     if (isNetra && !_voiceGuidanceEnabled) {
       setState(() => _voiceGuidanceEnabled = true);
     }
     await controller.showCampusMap();
     if (!mounted) return;
-    controller.ensureDefaultStart(wheelchairOnly: isFisik);
+
+    if (customStartId != null) {
+      controller.setStartLocation(customStartId);
+    } else {
+      controller.ensureDefaultStart(wheelchairOnly: isFisik);
+    }
+
+    if (selectedFloor != null) {
+      controller.setFloor(selectedFloor);
+    }
+
+    if (targetRoomId != null) {
+      controller.setSelectedLocation(targetRoomId);
+      if (autoCalculateRoute) {
+        controller.calculateRoute(wheelchairOnly: isFisik);
+      }
+    }
+
     _lastVoiceVersion = controller.voicePromptVersion;
     if (!isNetra) return;
 
-    TtsService.instance.speak(
-      controller.status == MapLoadStatus.loaded
-          ? 'Peta Gedung G1 dimuat, 5 lantai tersedia. Pilih ruangan tujuan dari daftar.'
-          : 'Peta kampus gagal dimuat. Tekan tombol coba lagi.',
-    );
+    if (controller.activeRoute != null) {
+      final route = controller.activeRoute!;
+      final firstStep =
+          route.steps.length > 1 ? route.steps[1].instruction : '';
+      TtsService.instance.speak(
+        'Rute ke ${route.end.shortName} di Lantai ${route.end.floor} ditemukan, '
+        'jarak sekitar ${route.totalDistanceMeters.round()} meter. $firstStep',
+      );
+    } else {
+      TtsService.instance.speak(
+        controller.status == MapLoadStatus.loaded
+            ? 'Peta Gedung G1 dimuat, 5 lantai tersedia. Pilih ruangan tujuan dari daftar.'
+            : 'Peta kampus gagal dimuat. Tekan tombol coba lagi.',
+      );
+    }
   }
 
   /// UC-06: Hitung rute lalu umumkan ringkasan suara jika mode Netra / suara aktif.
