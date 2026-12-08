@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../controllers/uld_controller.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/auth_flow.dart';
+import '../../core/widgets/liquid_glass_nav_bar.dart';
 import 'uld_companions_tab.dart';
 import 'uld_overview_tab.dart';
 import 'uld_reports_tab.dart';
@@ -45,6 +47,7 @@ class _UldDashboardPageState extends State<UldDashboardPage> {
     ];
 
     return Scaffold(
+      extendBody: true,
       appBar: AppBar(
         title: const Text('Dashboard ULD'),
         actions: [
@@ -59,29 +62,29 @@ class _UldDashboardPageState extends State<UldDashboardPage> {
         index: _currentIndex,
         children: tabs,
       ),
-      bottomNavigationBar: BottomNavigationBar(
+      bottomNavigationBar: LiquidGlassNavBar(
         currentIndex: _currentIndex,
         onTap: _onTabSelected,
-        type: BottomNavigationBarType.fixed,
+        accentColor: AppColors.primary,
         items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.dashboard_outlined),
-            activeIcon: Icon(Icons.dashboard),
+          LiquidNavItem(
+            icon: Icons.dashboard_outlined,
+            selectedIcon: Icons.dashboard_rounded,
             label: 'Ringkasan',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.report_problem_outlined),
-            activeIcon: Icon(Icons.report_problem),
+          LiquidNavItem(
+            icon: Icons.report_problem_outlined,
+            selectedIcon: Icons.report_problem_rounded,
             label: 'Laporan',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.volunteer_activism_outlined),
-            activeIcon: Icon(Icons.volunteer_activism),
+          LiquidNavItem(
+            icon: Icons.volunteer_activism_outlined,
+            selectedIcon: Icons.volunteer_activism,
             label: 'Pendamping',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.people_outlined),
-            activeIcon: Icon(Icons.people),
+          LiquidNavItem(
+            icon: Icons.people_outline,
+            selectedIcon: Icons.people_rounded,
             label: 'Mahasiswa',
           ),
         ],

@@ -7,6 +7,7 @@ import '../../core/utils/auth_flow.dart';
 import '../../core/widgets/accessible_button.dart';
 import '../../core/widgets/difa_logo.dart';
 import '../../core/widgets/error_banner.dart';
+import '../../core/widgets/liquid_glass_nav_bar.dart';
 import '../../core/widgets/student_profile_sheet.dart';
 import '../../core/widgets/user_avatar.dart';
 import '../../models/companion_request.dart';
@@ -54,24 +55,26 @@ class _CompanionHomePageState extends State<CompanionHomePage> {
     ];
 
     return Scaffold(
+      extendBody: true,
       body: IndexedStack(index: _tab, children: pages),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.volunteer_activism_outlined),
-            selectedIcon: Icon(Icons.volunteer_activism),
+      bottomNavigationBar: LiquidGlassNavBar(
+        currentIndex: _tab,
+        onTap: (i) => setState(() => _tab = i),
+        accentColor: const Color(0xFF0D9488),
+        items: const [
+          LiquidNavItem(
+            icon: Icons.volunteer_activism_outlined,
+            selectedIcon: Icons.volunteer_activism,
             label: 'Tugas',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.map_outlined),
-            selectedIcon: Icon(Icons.map),
+          LiquidNavItem(
+            icon: Icons.map_outlined,
+            selectedIcon: Icons.map_rounded,
             label: 'Peta',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
+          LiquidNavItem(
+            icon: Icons.person_outline,
+            selectedIcon: Icons.person_rounded,
             label: 'Profil',
           ),
         ],
@@ -96,8 +99,9 @@ class _CompanionAccountTab extends StatelessWidget {
     final completedCount = tasks.where((t) => t.isSelesai).length;
 
     return SafeArea(
+      bottom: false,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 108),
         children: [
           const Row(
             children: [
@@ -352,6 +356,321 @@ class _CompanionDashboardTab extends StatelessWidget {
     required this.onOpenProfile,
   });
 
+  static const List<String> _days = [
+    'Senin',
+    'Selasa',
+    'Rabu',
+    'Kamis',
+    'Jumat',
+    'Sabtu',
+  ];
+
+  static const List<String> _categories = [
+    'Semua Kategori',
+    'Fisik',
+    'Netra',
+    'Rungu/Wicara',
+  ];
+
+  String _formatTime(TimeOfDay time) {
+    final h = time.hour.toString().padLeft(2, '0');
+    final m = time.minute.toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  void _showAddAvailabilityDialog(
+    BuildContext context, {
+    required String companionUid,
+    required String companionName,
+  }) {
+    final Set<String> selectedDays = {_days.first};
+    TimeOfDay startTime = const TimeOfDay(hour: 8, minute: 0);
+    TimeOfDay endTime = const TimeOfDay(hour: 11, minute: 0);
+    String selectedCategory = _categories.first;
+    String? modalError;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final controller = ctx.watch<CompanionController>();
+            final isSaving = controller.status == CompanionLoadStatus.loading;
+            final allSelected = selectedDays.length == _days.length;
+
+            Future<void> pickStartTime() async {
+              final picked = await showTimePicker(
+                context: ctx,
+                initialTime: startTime,
+                helpText: 'Pilih Jam Mulai Tersedia',
+                cancelText: 'Batal',
+                confirmText: 'Pilih',
+              );
+              if (picked == null) return;
+              setModalState(() {
+                startTime = picked;
+                modalError = null;
+                final startMin = picked.hour * 60 + picked.minute;
+                final endMin = endTime.hour * 60 + endTime.minute;
+                if (endMin <= startMin) {
+                  final nextHour = (picked.hour + 2).clamp(0, 23);
+                  endTime = TimeOfDay(hour: nextHour, minute: picked.minute);
+                }
+              });
+            }
+
+            Future<void> pickEndTime() async {
+              final picked = await showTimePicker(
+                context: ctx,
+                initialTime: endTime,
+                helpText: 'Pilih Jam Selesai Tersedia',
+                cancelText: 'Batal',
+                confirmText: 'Pilih',
+              );
+              if (picked == null) return;
+              setModalState(() {
+                endTime = picked;
+                modalError = null;
+              });
+            }
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.event_available,
+                          color: Color(0xFF0D9488)),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Atur Jadwal Ketersediaan',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.of(sheetCtx).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Centang satu atau lebih hari yang tersedia, lalu tentukan rentang jamnya.',
+                    style:
+                        TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Hari Tersedia (${selectedDays.length} dipilih)',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 30),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () {
+                          setModalState(() {
+                            modalError = null;
+                            if (allSelected) {
+                              selectedDays.clear();
+                            } else {
+                              selectedDays.addAll(_days);
+                            }
+                          });
+                        },
+                        child: Text(
+                          allSelected ? 'Hapus Semua' : 'Pilih Semua',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF0F766E),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _days.map((d) {
+                      final isChecked = selectedDays.contains(d);
+                      return FilterChip(
+                        label: Text(d),
+                        selected: isChecked,
+                        checkmarkColor: const Color(0xFF0F766E),
+                        selectedColor: const Color(0xFF0D9488).withAlpha(45),
+                        onSelected: (checked) {
+                          setModalState(() {
+                            modalError = null;
+                            if (checked) {
+                              selectedDays.add(d);
+                            } else {
+                              selectedDays.remove(d);
+                            }
+                          });
+                        },
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Rentang Jam Tersedia',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _TimePickerBox(
+                          label: 'Jam Mulai',
+                          timeText: '${_formatTime(startTime)} WIB',
+                          onTap: pickStartTime,
+                        ),
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 10),
+                        child: Icon(Icons.arrow_forward,
+                            size: 20, color: AppColors.textSecondary),
+                      ),
+                      Expanded(
+                        child: _TimePickerBox(
+                          label: 'Jam Selesai',
+                          timeText: '${_formatTime(endTime)} WIB',
+                          onTap: pickEndTime,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Kategori Disabilitas yang Didampingi',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _categories.map((cat) {
+                      return ChoiceChip(
+                        label: Text(cat),
+                        selected: selectedCategory == cat,
+                        selectedColor: const Color(0xFF0D9488).withAlpha(45),
+                        onSelected: (_) =>
+                            setModalState(() => selectedCategory = cat),
+                      );
+                    }).toList(),
+                  ),
+                  if (modalError != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      modalError!,
+                      style: const TextStyle(
+                        color: Colors.red,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    height: 50,
+                    child: ElevatedButton.icon(
+                      onPressed: isSaving
+                          ? null
+                          : () async {
+                              if (selectedDays.isEmpty) {
+                                setModalState(() {
+                                  modalError =
+                                      'Centang minimal 1 hari tersedia terlebih dahulu.';
+                                });
+                                return;
+                              }
+
+                              final startMin =
+                                  startTime.hour * 60 + startTime.minute;
+                              final endMin = endTime.hour * 60 + endTime.minute;
+                              if (endMin <= startMin) {
+                                setModalState(() {
+                                  modalError =
+                                      'Jam selesai harus lebih akhir dari jam mulai.';
+                                });
+                                return;
+                              }
+
+                              final orderedDays = _days
+                                  .where((d) => selectedDays.contains(d))
+                                  .toList();
+                              final formattedSlot =
+                                  '${_formatTime(startTime)} - ${_formatTime(endTime)} WIB';
+
+                              final ok = await context
+                                  .read<CompanionController>()
+                                  .addAvailabilities(
+                                    companionUid: companionUid,
+                                    companionName: companionName,
+                                    days: orderedDays,
+                                    timeSlot: formattedSlot,
+                                    supportedCategory: selectedCategory,
+                                  );
+                              if (!context.mounted) return;
+                              if (ok) {
+                                Navigator.of(sheetCtx).pop();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      '${orderedDays.length} jadwal ketersediaan berhasil disimpan!',
+                                    ),
+                                  ),
+                                );
+                              } else {
+                                Navigator.of(sheetCtx).pop();
+                              }
+                            },
+                      icon: const Icon(Icons.save_outlined),
+                      label: Text(
+                        selectedDays.length > 1
+                            ? 'Simpan ${selectedDays.length} Jadwal'
+                            : 'Simpan Jadwal',
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0D9488),
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
@@ -363,15 +682,17 @@ class _CompanionDashboardTab extends StatelessWidget {
 
     final openRequests = companionController.openRequests;
     final tasks = companionController.requests;
+    final availabilities = companionController.myAvailabilities;
     final activeTasks = tasks.where((t) => t.isDicocokkan).toList();
     final completedCount = tasks.where((t) => t.isSelesai).length;
     final isLoading = companionController.status == CompanionLoadStatus.loading;
 
     return SafeArea(
+      bottom: false,
       child: RefreshIndicator(
         onRefresh: () async => onRefresh(),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 108),
           children: [
             Row(
               children: [
@@ -404,7 +725,7 @@ class _CompanionDashboardTab extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'Relawan Pendamping • Siap membantu mahasiswa hari ini',
+              'Relawan Pendamping • Atur jadwal ketersediaan & pantau tugas',
               style: Theme.of(context)
                   .textTheme
                   .bodyMedium
@@ -440,15 +761,15 @@ class _CompanionDashboardTab extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Terima permintaan pendampingan mahasiswa langsung di bawah ini atau pantau tugas aktifmu.',
+                    'Atur jadwal ketersediaanmu agar sistem otomatis mencocokkan pengajuan mahasiswa yang sesuai.',
                     style: TextStyle(color: Colors.white70, fontSize: 13),
                   ),
                   const SizedBox(height: 14),
                   Row(
                     children: [
                       _StatPill(
-                        label: 'Permintaan Baru',
-                        count: openRequests.length,
+                        label: 'Slot Jadwal',
+                        count: availabilities.length,
                       ),
                       const SizedBox(width: 10),
                       _StatPill(
@@ -470,10 +791,14 @@ class _CompanionDashboardTab extends StatelessWidget {
               children: [
                 Expanded(
                   child: _CompanionQuickAction(
-                    icon: Icons.assignment_turned_in_outlined,
-                    label: 'Semua Tugas',
+                    icon: Icons.event_available_outlined,
+                    label: 'Tambah Jadwal',
                     color: const Color(0xFF0D9488),
-                    onTap: () => Navigator.of(context).pushNamed('/companions'),
+                    onTap: () => _showAddAvailabilityDialog(
+                      context,
+                      companionUid: uid,
+                      companionName: fullName,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -498,34 +823,34 @@ class _CompanionDashboardTab extends StatelessWidget {
             ),
             const SizedBox(height: 24),
 
-            // Bagian 1: Permintaan Masuk (Bisa Langsung ACC)
+            if (companionController.errorMessage != null) ...[
+              ErrorBanner(message: companionController.errorMessage!),
+              const SizedBox(height: 12),
+            ],
+
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Permintaan Masuk (${openRequests.length})',
+                  'Jadwal Ketersediaan (${availabilities.length})',
                   style: Theme.of(context)
                       .textTheme
                       .titleMedium
                       ?.copyWith(fontWeight: FontWeight.w800),
                 ),
-                TextButton(
-                  onPressed: onRefresh,
-                  child: const Text('Segarkan'),
+                TextButton.icon(
+                  onPressed: () => _showAddAvailabilityDialog(
+                    context,
+                    companionUid: uid,
+                    companionName: fullName,
+                  ),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Tambah'),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            if (companionController.errorMessage != null) ...[
-              ErrorBanner(message: companionController.errorMessage!),
-              const SizedBox(height: 12),
-            ],
-            if (isLoading && openRequests.isEmpty && tasks.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (openRequests.isEmpty)
+            if (availabilities.isEmpty)
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -533,13 +858,148 @@ class _CompanionDashboardTab extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.border),
                 ),
-                child: const Text(
-                  'Belum ada permintaan baru dari mahasiswa yang menunggu ACC.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                child: Column(
+                  children: [
+                    const Text(
+                      'Belum ada jadwal ketersediaan yang diatur.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Tambahkan hari dan jam kosongmu agar otomatis dipasangkan dengan mahasiswa.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      onPressed: () => _showAddAvailabilityDialog(
+                        context,
+                        companionUid: uid,
+                        companionName: fullName,
+                      ),
+                      icon: const Icon(Icons.add_circle_outline, size: 18),
+                      label: const Text('Atur Jadwal Sekarang'),
+                    ),
+                  ],
                 ),
               )
             else
+              ...availabilities.map(
+                (slot) => Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(
+                        color: const Color(0xFF0D9488).withAlpha(90)),
+                  ),
+                  child: ListTile(
+                    leading: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0D9488).withAlpha(25),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(Icons.schedule,
+                          color: Color(0xFF0F766E)),
+                    ),
+                    title: Text(
+                      '${slot.day} • ${slot.timeSlot}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      'Kategori: ${slot.supportedCategory}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Hapus jadwal ${slot.day}',
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      onPressed: () => companionController.deleteAvailability(
+                        availabilityId: slot.id,
+                        companionUid: uid,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            const SizedBox(height: 24),
+
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Tugas Aktif Saya (${activeTasks.length})',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pushNamed('/companions'),
+                  child: const Text('Riwayat'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (isLoading && openRequests.isEmpty && tasks.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (activeTasks.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: const Text(
+                  'Belum ada tugas pendampingan aktif saat ini. Tugas yang cocok dengan jadwalmu akan langsung muncul di sini.',
+                  textAlign: TextAlign.center,
+                  style:
+                      TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                ),
+              )
+            else
+              ...activeTasks.map(
+                (req) => _ActiveTaskCard(
+                  request: req,
+                  onComplete: () => companionController.updateRequestStatus(
+                    requestId: req.id,
+                    newStatus: 'selesai',
+                    currentUid: uid,
+                    isCompanion: true,
+                  ),
+                ),
+              ),
+
+            if (openRequests.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Permintaan Belum Terjadwal (${openRequests.length})',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                  TextButton(
+                    onPressed: onRefresh,
+                    child: const Text('Segarkan'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
               ...openRequests.map(
                 (req) => _OpenRequestCard(
                   request: req,
@@ -559,67 +1019,66 @@ class _CompanionDashboardTab extends StatelessWidget {
                   },
                 ),
               ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-            const SizedBox(height: 24),
+class _TimePickerBox extends StatelessWidget {
+  final String label;
+  final String timeText;
+  final VoidCallback onTap;
 
-            // Bagian 2: Tugas Aktif yang Sudah Di-ACC
+  const _TimePickerBox({
+    required this.label,
+    required this.timeText,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0D9488).withAlpha(18),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFF0D9488)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Tugas Aktif Saya (${activeTasks.length})',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.of(context).pushNamed('/companions'),
-                  child: const Text('Riwayat'),
+                const Icon(Icons.access_time,
+                    size: 16, color: Color(0xFF0F766E)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    timeText,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF0F766E),
+                    ),
+                  ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            if (activeTasks.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: const Column(
-                  children: [
-                    Icon(Icons.event_available,
-                        size: 36, color: Color(0xFF0D9488)),
-                    SizedBox(height: 8),
-                    Text(
-                      'Belum ada tugas pendampingan aktif saat ini.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Ketuk "Terima (ACC)" pada permintaan masuk di atas untuk mengambil tugas.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-              )
-            else
-              ...activeTasks.map(
-                (req) => _ActiveTaskCard(
-                  request: req,
-                  onComplete: () => companionController.updateRequestStatus(
-                    requestId: req.id,
-                    newStatus: 'selesai',
-                    currentUid: uid,
-                    isCompanion: true,
-                  ),
-                ),
-              ),
           ],
         ),
       ),
@@ -760,7 +1219,7 @@ class _OpenRequestCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Text(
-                    'Menunggu ACC',
+                    'Menunggu',
                     style: TextStyle(
                       color: Colors.orange,
                       fontWeight: FontWeight.w700,
@@ -803,7 +1262,7 @@ class _OpenRequestCard extends StatelessWidget {
               child: ElevatedButton.icon(
                 onPressed: onAccept,
                 icon: const Icon(Icons.check_circle, size: 18),
-                label: const Text('Terima (ACC)'),
+                label: const Text('Ambil Tugas Ini'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF0D9488),
                   foregroundColor: Colors.white,
@@ -857,7 +1316,7 @@ class _ActiveTaskCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Text(
-                    'Aktif',
+                    'Dicocokkan',
                     style: TextStyle(
                       color: Colors.blue,
                       fontWeight: FontWeight.w700,

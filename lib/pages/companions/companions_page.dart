@@ -25,16 +25,33 @@ class _CompanionsPageState extends State<CompanionsPage> {
   ];
 
   static const List<String> _quickLocations = [
+    'Gedung G1 Lt. 1 (Pintu Utama)',
     'Gedung FPMIPA',
     'Perpustakaan Pusat',
-    'Gedung Isola / Rektorat',
     'Gerbang Utama Kampus',
+  ];
+
+  static const List<String> _days = [
+    'Senin',
+    'Selasa',
+    'Rabu',
+    'Kamis',
+    'Jumat',
+    'Sabtu',
+  ];
+
+  static const List<String> _categories = [
+    'Fisik',
+    'Netra',
+    'Rungu/Wicara',
   ];
 
   final TextEditingController _needsController = TextEditingController();
   final TextEditingController _locationController = TextEditingController();
-  DateTime? _selectedDate;
-  TimeOfDay? _selectedTime;
+  String? _selectedDay;
+  TimeOfDay? _startTime;
+  TimeOfDay? _endTime;
+  String _selectedCategory = 'Fisik';
   String? _localError;
 
   @override
@@ -75,66 +92,60 @@ class _CompanionsPageState extends State<CompanionsPage> {
     }
   }
 
-  String _formatDateIndonesian(DateTime date) {
-    const days = [
-      'Senin',
-      'Selasa',
-      'Rabu',
-      'Kamis',
-      'Jumat',
-      'Sabtu',
-      'Minggu',
-    ];
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'Mei',
-      'Jun',
-      'Jul',
-      'Agu',
-      'Sep',
-      'Okt',
-      'Nov',
-      'Des',
-    ];
-    final dayName = days[date.weekday - 1];
-    final monthName = months[date.month - 1];
-    return '$dayName, ${date.day} $monthName ${date.year}';
-  }
-
   String _formatTime(TimeOfDay time) {
-    final hour = time.hour.toString().padLeft(2, '0');
-    final minute = time.minute.toString().padLeft(2, '0');
-    return '$hour:$minute WIB';
+    final h = time.hour.toString().padLeft(2, '0');
+    final m = time.minute.toString().padLeft(2, '0');
+    return '$h:$m';
   }
 
-  Future<void> _pickScheduleDateTime() async {
-    final now = DateTime.now();
-    final pickedDate = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate ?? now,
-      firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: now.add(const Duration(days: 90)),
-      helpText: 'Pilih Tanggal Pendampingan',
-      cancelText: 'Batal',
-      confirmText: 'Lanjut Pilih Jam',
-    );
-    if (pickedDate == null || !mounted) return;
+  (TimeOfDay, TimeOfDay)? _parseTimeSlot(String slot) {
+    final matches = RegExp(r'(\d{1,2}):(\d{2})').allMatches(slot).toList();
+    if (matches.length < 2) return null;
+    final sH = int.tryParse(matches[0].group(1)!) ?? 8;
+    final sM = int.tryParse(matches[0].group(2)!) ?? 0;
+    final eH = int.tryParse(matches[1].group(1)!) ?? 10;
+    final eM = int.tryParse(matches[1].group(2)!) ?? 0;
+    return (TimeOfDay(hour: sH, minute: sM), TimeOfDay(hour: eH, minute: eM));
+  }
 
-    final pickedTime = await showTimePicker(
+  Future<void> _pickStartTime() async {
+    final picked = await showTimePicker(
       context: context,
-      initialTime: _selectedTime ?? TimeOfDay.now(),
-      helpText: 'Pilih Waktu Pendampingan',
+      initialTime: _startTime ?? const TimeOfDay(hour: 8, minute: 0),
+      helpText: 'Pilih Jam Mulai Pendampingan',
       cancelText: 'Batal',
-      confirmText: 'Selesai',
+      confirmText: 'Pilih',
     );
-    if (pickedTime == null || !mounted) return;
-
+    if (picked == null || !mounted) return;
     setState(() {
-      _selectedDate = pickedDate;
-      _selectedTime = pickedTime;
+      _startTime = picked;
+      _localError = null;
+      if (_endTime != null) {
+        final sMin = picked.hour * 60 + picked.minute;
+        final eMin = _endTime!.hour * 60 + _endTime!.minute;
+        if (eMin <= sMin) {
+          final nextHour = (picked.hour + 1).clamp(0, 23);
+          _endTime = TimeOfDay(hour: nextHour, minute: picked.minute);
+        }
+      }
+    });
+  }
+
+  Future<void> _pickEndTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _endTime ??
+          TimeOfDay(
+            hour: ((_startTime?.hour ?? 8) + 1).clamp(0, 23),
+            minute: _startTime?.minute ?? 0,
+          ),
+      helpText: 'Pilih Jam Selesai Pendampingan',
+      cancelText: 'Batal',
+      confirmText: 'Pilih',
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _endTime = picked;
       _localError = null;
     });
   }
@@ -152,8 +163,16 @@ class _CompanionsPageState extends State<CompanionsPage> {
       setState(() => _localError = 'Kebutuhan pendampingan wajib diisi.');
       return;
     }
-    if (_selectedDate == null || _selectedTime == null) {
-      setState(() => _localError = 'Pilih tanggal dan waktu pendampingan terlebih dahulu.');
+    if (_selectedDay == null || _startTime == null || _endTime == null) {
+      setState(() => _localError =
+          'Pilih hari, jam mulai, dan jam selesai pendampingan terlebih dahulu.');
+      return;
+    }
+    final startMin = _startTime!.hour * 60 + _startTime!.minute;
+    final endMin = _endTime!.hour * 60 + _endTime!.minute;
+    if (endMin <= startMin) {
+      setState(
+          () => _localError = 'Jam selesai harus lebih akhir dari jam mulai.');
       return;
     }
     if (location.isEmpty) {
@@ -161,27 +180,42 @@ class _CompanionsPageState extends State<CompanionsPage> {
       return;
     }
 
-    final formattedSchedule =
-        '${_formatDateIndonesian(_selectedDate!)} • ${_formatTime(_selectedTime!)} — $location';
+    final timeSlotString =
+        '${_formatTime(_startTime!)} - ${_formatTime(_endTime!)} WIB';
+    final formattedSchedule = '$_selectedDay • $timeSlotString — $location';
 
     setState(() => _localError = null);
 
-    final ok = await context.read<CompanionController>().submitRequest(
-          studentUid: uid,
-          needs: needs,
-          schedule: formattedSchedule,
-        );
+    final controller = context.read<CompanionController>();
+    final ok = await controller.submitRequest(
+      studentUid: uid,
+      needs: needs,
+      schedule: formattedSchedule,
+      day: _selectedDay,
+      timeSlot: timeSlotString,
+      neededCategory: _selectedCategory,
+    );
 
     if (!mounted) return;
     if (ok) {
       _needsController.clear();
       _locationController.clear();
       setState(() {
-        _selectedDate = null;
-        _selectedTime = null;
+        _selectedDay = null;
+        _startTime = null;
+        _endTime = null;
       });
+      final latest =
+          controller.requests.isNotEmpty ? controller.requests.first : null;
+      final matched = latest != null && latest.isDicocokkan;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pengajuan pendampingan berhasil dikirim.')),
+        SnackBar(
+          content: Text(
+            matched
+                ? 'Berhasil dicocokkan otomatis dengan relawan pendamping!'
+                : 'Pengajuan terkirim (menunggu ketersediaan pendamping).',
+          ),
+        ),
       );
     }
   }
@@ -206,7 +240,7 @@ class _CompanionsPageState extends State<CompanionsPage> {
       case 'menunggu':
         return 'Menunggu Pendamping';
       case 'dicocokkan':
-        return 'Diterima Pendamping';
+        return 'Dicocokkan (Matched)';
       case 'selesai':
         return 'Selesai';
       case 'dibatalkan':
@@ -279,14 +313,99 @@ class _CompanionsPageState extends State<CompanionsPage> {
 
   Widget _buildMahasiswaView(
       CompanionController controller, String uid, bool isLoading) {
-    final hasDateTime = _selectedDate != null && _selectedTime != null;
-    final schedulePreview = hasDateTime
-        ? '${_formatDateIndonesian(_selectedDate!)} • ${_formatTime(_selectedTime!)}'
-        : 'Ketuk untuk pilih tanggal & waktu';
+    final currentSlotText = (_startTime != null && _endTime != null)
+        ? '${_formatTime(_startTime!)} - ${_formatTime(_endTime!)} WIB'
+        : '';
 
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
+        if (controller.allAvailabilities.isNotEmpty) ...[
+          Text(
+            'Jadwal Relawan Tersedia (${controller.allAvailabilities.length})',
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Ketuk jadwal di bawah untuk langsung mencocokkan otomatis:',
+            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 86,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: controller.allAvailabilities.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (_, idx) {
+                final slot = controller.allAvailabilities[idx];
+                final isPicked =
+                    _selectedDay == slot.day && currentSlotText == slot.timeSlot;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () {
+                    final parsed = _parseTimeSlot(slot.timeSlot);
+                    setState(() {
+                      _selectedDay = slot.day;
+                      if (parsed != null) {
+                        _startTime = parsed.$1;
+                        _endTime = parsed.$2;
+                      }
+                      if (slot.supportedCategory != 'Semua Kategori') {
+                        _selectedCategory = slot.supportedCategory;
+                      }
+                      _localError = null;
+                    });
+                  },
+                  child: Container(
+                    width: 215,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isPicked
+                          ? AppColors.primary.withAlpha(25)
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isPicked ? AppColors.primary : AppColors.border,
+                        width: isPicked ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          '${slot.day} • ${slot.timeSlot}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${slot.companionName} (${slot.supportedCategory})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 20),
+        ],
+
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -305,6 +424,23 @@ class _CompanionsPageState extends State<CompanionsPage> {
                     ?.copyWith(fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 12),
+              const Text(
+                'Kategori Disabilitas:',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                children: _categories.map((cat) {
+                  return ChoiceChip(
+                    label: Text(cat),
+                    selected: _selectedCategory == cat,
+                    selectedColor: AppColors.primary.withAlpha(50),
+                    onSelected: (_) => setState(() => _selectedCategory = cat),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 14),
               const Text(
                 'Pilih jenis kebutuhan cepat:',
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
@@ -331,69 +467,80 @@ class _CompanionsPageState extends State<CompanionsPage> {
               AccessibleTextField(
                 labelAbove: true,
                 label: 'Kebutuhan Pendampingan',
-                hintText: 'Contoh: Pendampingan mobilitas ke Gedung A',
+                hintText: 'Contoh: Pendampingan mobilitas ke Gedung G1',
                 prefixIcon: Icons.volunteer_activism_outlined,
                 controller: _needsController,
               ),
               const SizedBox(height: 14),
 
-              // Pemilih Kalender & Waktu (Pop-up)
               Text(
-                'Tanggal & Waktu Pendampingan',
+                'Hari Pendampingan',
                 style: Theme.of(context)
                     .textTheme
                     .labelLarge
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
-              InkWell(
-                onTap: _pickScheduleDateTime,
-                borderRadius: BorderRadius.circular(AppTheme.radius),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
-                  decoration: BoxDecoration(
-                    color: hasDateTime ? AppColors.surfaceTint : Colors.white,
-                    borderRadius: BorderRadius.circular(AppTheme.radius),
-                    border: Border.all(
-                      color: hasDateTime ? AppColors.primary : AppColors.border,
-                      width: hasDateTime ? 1.5 : 1,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.event_available,
-                        color: hasDateTime
-                            ? AppColors.primary
-                            : AppColors.textSecondary,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          schedulePreview,
-                          style: TextStyle(
-                            fontWeight:
-                                hasDateTime ? FontWeight.w700 : FontWeight.w400,
-                            color: hasDateTime
-                                ? AppColors.primaryDark
-                                : AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                      const Icon(Icons.keyboard_arrow_down,
-                          color: AppColors.textSecondary),
-                    ],
-                  ),
-                ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _days.map((d) {
+                  return ChoiceChip(
+                    label: Text(d),
+                    selected: _selectedDay == d,
+                    selectedColor: AppColors.primary.withAlpha(50),
+                    onSelected: (_) => setState(() {
+                      _selectedDay = d;
+                      _localError = null;
+                    }),
+                  );
+                }).toList(),
               ),
               const SizedBox(height: 14),
 
-              // Lokasi Kampus
+              Text(
+                'Rentang Jam Pendampingan',
+                style: Theme.of(context)
+                    .textTheme
+                    .labelLarge
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _StudentTimeBox(
+                      label: 'Jam Mulai',
+                      value: _startTime != null
+                          ? '${_formatTime(_startTime!)} WIB'
+                          : 'Pilih jam',
+                      selected: _startTime != null,
+                      onTap: _pickStartTime,
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10),
+                    child: Icon(Icons.arrow_forward,
+                        size: 20, color: AppColors.textSecondary),
+                  ),
+                  Expanded(
+                    child: _StudentTimeBox(
+                      label: 'Jam Selesai',
+                      value: _endTime != null
+                          ? '${_formatTime(_endTime!)} WIB'
+                          : 'Pilih jam',
+                      selected: _endTime != null,
+                      onTap: _pickEndTime,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+
               AccessibleTextField(
                 labelAbove: true,
                 label: 'Lokasi Pertemuan di Kampus',
-                hintText: 'Contoh: Lobi Gedung FPMIPA Lt. 1',
+                hintText: 'Contoh: Lobi Gedung G1 Lt. 1',
                 prefixIcon: Icons.location_on_outlined,
                 controller: _locationController,
               ),
@@ -520,7 +667,7 @@ class _CompanionsPageState extends State<CompanionsPage> {
                           SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'Relawan pendamping sudah menerima permintaanmu',
+                              'Relawan pendamping sudah dicocokkan dengan jadwalmu',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: Color(0xFF0F766E),
@@ -672,14 +819,13 @@ class _CompanionsPageState extends State<CompanionsPage> {
                           if (ok) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text(
-                                    'Permintaan berhasil diterima (ACC)!'),
+                                content: Text('Tugas pendampingan diambil!'),
                               ),
                             );
                           }
                         },
                         icon: const Icon(Icons.check_circle, size: 18),
-                        label: const Text('Terima Permintaan (ACC)'),
+                        label: const Text('Ambil Tugas Ini'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF0D9488),
                           foregroundColor: Colors.white,
@@ -715,7 +861,7 @@ class _CompanionsPageState extends State<CompanionsPage> {
               border: Border.all(color: AppColors.border),
             ),
             child: const Text(
-              'Belum ada tugas pendampingan yang Anda terima.',
+              'Belum ada tugas pendampingan aktif.',
               textAlign: TextAlign.center,
             ),
           )
@@ -803,6 +949,75 @@ class _CompanionsPageState extends State<CompanionsPage> {
             );
           }),
       ],
+    );
+  }
+}
+
+class _StudentTimeBox extends StatelessWidget {
+  final String label;
+  final String value;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _StudentTimeBox({
+    required this.label,
+    required this.value,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppTheme.radius),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.surfaceTint : Colors.white,
+          borderRadius: BorderRadius.circular(AppTheme.radius),
+          border: Border.all(
+            color: selected ? AppColors.primary : AppColors.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Icon(
+                  Icons.access_time,
+                  size: 16,
+                  color: selected ? AppColors.primary : AppColors.textSecondary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    value,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                      color: selected
+                          ? AppColors.primaryDark
+                          : AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

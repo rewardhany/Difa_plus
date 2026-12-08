@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
 
   # State management
   provider: ^6.1.2
@@ -23,9 +25,15 @@ dependencies:
   shared_preferences: ^2.3.3
   image_picker: ^1.1.2
 
-  # Aksesibilitas (dipakai mulai Fase 2, disiapkan dari sekarang)
+  # Aksesibilitas & Navigasi Peta
   flutter_tts: ^4.1.0
   vibration: ^3.1.2
+
+  # Fitur AI Konversi (UC-09)
+  file_picker: ^13.4.1
+  archive: ^4.7.1
+  firebase_ai: ^2.3.0
+  firebase_app_check: ^0.3.2+10
 
   cupertino_icons: ^1.0.8
 
@@ -36,3 +44,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/maps/
+    - assets/data/difa_G1_graph.json

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'controllers/accessibility_controller.dart';
 import 'controllers/account_controller.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/companion_controller.dart';
+import 'controllers/conversion_controller.dart';
 import 'controllers/map_controller.dart';
+import 'controllers/notification_controller.dart';
 import 'controllers/profile_controller.dart';
 import 'controllers/registration_controller.dart';
 import 'controllers/report_controller.dart';
@@ -43,12 +46,24 @@ class DifaPlusApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => UldController()),
         ChangeNotifierProvider(create: (_) => ReportController()),
         ChangeNotifierProvider(create: (_) => CompanionController()),
+        ChangeNotifierProvider(create: (_) => ConversionController()),
+        ChangeNotifierProvider(create: (_) => NotificationController()),
       ],
       child: Consumer<AccessibilityController>(
         builder: (context, accessibility, _) {
           return MaterialApp(
             title: 'Difa+',
             debugShowCheckedModeBanner: false,
+            locale: const Locale('id', 'ID'),
+            supportedLocales: const [
+              Locale('id', 'ID'),
+              Locale('en', 'US'),
+            ],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
             theme: accessibility.currentTheme,
             builder: (context, child) =>
                 PhoneFrame(child: child ?? const SizedBox.shrink()),
